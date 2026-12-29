@@ -80,7 +80,10 @@ type Source struct {
 }
 type Options struct {
 	// Invoked only after the final path and local file both passed verification.
-	Confirmed                  func(string) error
+	Confirmed func(string) error
+	// Planned pins every file version in the original selection, even when
+	// only some need transferring. A true value requests a remote check.
+	Planned                    map[string]bool
 	Flat                       bool
 	Dashcam                    bool
 	Keys                       []string
@@ -101,6 +104,7 @@ func collect(ctx context.Context, sources []Source, options Options) (snapshot, 
 		return all, ErrChanged
 	}
 	selected := map[string]bool{}
+	matched := 0
 	for _, k := range options.Keys {
 		selected[k] = true
 	}
@@ -120,12 +124,24 @@ func collect(ctx context.Context, sources []Source, options Options) (snapshot, 
 		}
 		for _, x := range p.files {
 			x.rel = filepath.Join(source.Folder, x.rel)
-			if len(options.Keys) > 0 {
+			if len(options.Keys) > 0 || options.Planned != nil {
 				k := x.stamp()
-				if !selected[k] {
-					continue
+				if len(options.Keys) > 0 {
+					if !selected[k] {
+						continue
+					}
+					delete(selected, k)
 				}
-				delete(selected, k)
+				if options.Planned != nil {
+					pending, known := options.Planned[k]
+					if !known {
+						return all, ErrChanged
+					}
+					matched++
+					if !pending {
+						continue
+					}
+				}
 			}
 			all.size += x.info.Size()
 			all.files = append(all.files, x)
@@ -141,7 +157,7 @@ func collect(ctx context.Context, sources []Source, options Options) (snapshot, 
 			return a.info.ModTime().Before(b.info.ModTime())
 		})
 	}
-	if len(selected) > 0 {
+	if len(selected) > 0 || matched != len(options.Planned) {
 		return all, ErrChanged
 	}
 	return all, nil

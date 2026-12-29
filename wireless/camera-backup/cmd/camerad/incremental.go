@@ -97,18 +97,19 @@ func (r *receipts) reconcile(s *archive.Summary) {
 	}
 }
 
-// Plan before waking the NAS or opening a share. Keys pin the exact file
-// versions, so a changed file cannot inherit a completed upload mid-run.
+// Preserve Keys as the user's selection. Both local inventories must still
+// cover that scope, while only pending entries need a remote check.
 func (r *receipts) plan(ctx context.Context, media []archive.Source, opt *archive.Options) (archive.Summary, error) {
 	view, e := archive.Preview(ctx, media, *opt, r.stamps)
 	if e != nil {
 		return archive.Summary{}, e
 	}
-	opt.Keys = nil
+	if view.Pending == 0 {
+		return view, nil
+	}
+	opt.Planned = make(map[string]bool, len(view.Entries))
 	for _, v := range view.Entries {
-		if v.State != "verified" {
-			opt.Keys = append(opt.Keys, v.ID)
-		}
+		opt.Planned[v.ID] = v.State != "verified"
 	}
 	return view, nil
 }

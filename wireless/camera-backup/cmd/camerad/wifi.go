@@ -258,6 +258,33 @@ func (c *controller) wifiSnapshot() string {
 	out.WriteString(".\n")
 	return out.String()
 }
+
+// Caller holds c.mu. Receipt files are already destination-specific. Keep
+// in-memory counts, reports and confirmations scoped to the same destination.
+func (c *controller) observeWifi(a accessPoint, ip, mode string) {
+	w := &c.wifi
+	if c.cfg.routeToMirror(w.current.name) != c.cfg.routeToMirror(a.name) {
+		c.dash.Scanned = false
+		c.dash.Free, c.dash.LastCheck = -1, 0
+		c.index, c.catalog, c.issues, c.fullReport = nil, nil, nil, nil
+		c.ticket = ticket{}
+		c.controlKey = id()
+		c.powerAt = time.Time{}
+		select {
+		case c.rescan <- struct{}{}:
+		default:
+		}
+		if c.cancel == nil {
+			switch c.current.phase {
+			case "empty", "previous", "verified", "checked", "mismatch":
+				c.current = progress{phase: "idle"}
+			}
+		}
+	}
+	w.current, w.ip, w.mode = a, ip, mode
+	w.last = time.Now()
+}
+
 func (c *controller) refreshWifi(ctx context.Context) {
 	w := &c.wifi
 	w.visible = time.Now()
@@ -265,15 +292,15 @@ func (c *controller) refreshWifi(ctx context.Context) {
 		return
 	}
 	w.checking = true
+	before := w.last
 	c.wg.Add(1)
 	go func() {
 		defer c.wg.Done()
 		a, ip, mode := actual(ctx)
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		if w.active == nil {
-			w.current, w.ip, w.mode = a, ip, mode
-			w.last = time.Now()
+		if w.active == nil && w.last == before && ctx.Err() == nil {
+			c.observeWifi(a, ip, mode)
 		}
 		w.checking = false
 	}()
@@ -454,9 +481,8 @@ func (c *controller) wifiCommand(ctx context.Context, line string) string {
 		if op == "scan" && err == nil {
 			w.points = list
 		}
-		w.current, w.ip, w.mode = a, ip, mode
+		c.observeWifi(a, ip, mode)
 		w.message = msg
-		w.last = time.Now()
 		w.active = nil
 	}()
 	return c.wifiSnapshot()

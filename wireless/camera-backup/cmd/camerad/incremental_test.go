@@ -184,3 +184,84 @@ func TestLiveIncrementalSMB(t *testing.T) {
 		}
 	}
 }
+
+// The final scan covers the full requested scope, including receipt hits.
+// There is still no reason to open an unchanged remote file.
+func TestIncrementalChecksOriginalScope(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		selected bool
+		change   string
+		want     error
+	}{
+		{"new segment", false, "add", archive.ErrChanged},
+		{"replaced receipt hit", false, "replace", archive.ErrChanged},
+		{"deleted receipt hit", false, "delete", archive.ErrChanged},
+		{"changed selected receipt hit", true, "replace", archive.ErrChanged},
+		{"unrelated new segment while selecting", true, "add", nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, root, nas := t.TempDir(), t.TempDir(), t.TempDir()
+			cfg := profile{Settings: sample(), Revision: "one"}
+			media := []archive.Source{{Root: root, Folder: "Internal"}}
+			ctx := context.Background()
+			write := func(name, value string) {
+				p := filepath.Join(root, name)
+				if e := os.WriteFile(p, []byte(value), 0600); e != nil {
+					t.Fatal(e)
+				}
+				if e := os.Chtimes(p, time.Unix(100, 0), time.Unix(100, 0)); e != nil {
+					t.Fatal(e)
+				}
+			}
+			write("a.mp4", "old")
+			write("b.mp4", "pending")
+			opt := options(cfg.Settings)
+			view, e := archive.Preview(ctx, media, opt, nil)
+			if e != nil || view.Files != 2 {
+				t.Fatal(view.Files, e)
+			}
+			old, pending := view.Entries[0].ID, view.Entries[1].ID
+			if tc.selected {
+				opt.Keys = []string{old, pending}
+			}
+			if e = save(receiptPath(dir, cfg.Settings, cfg.SSID), map[string]bool{old: true}); e != nil {
+				t.Fatal(e)
+			}
+			disk := &countedDisk{}
+			mutated, completed := false, false
+			e = incremental(ctx, dir, cfg, cfg.SSID, media, opt, func(p archive.Progress) {
+				if p.Snapshot != nil {
+					completed = true
+				}
+				if mutated || p.Phase != "recheck" {
+					return
+				}
+				mutated = true
+				switch tc.change {
+				case "add":
+					write("c.mp4", "new")
+				case "replace":
+					write("a.mp4", "different")
+				case "delete":
+					if e := os.Remove(filepath.Join(root, "a.mp4")); e != nil {
+						t.Fatal(e)
+					}
+				}
+			}, func(o archive.Options, f func(archive.Progress)) error {
+				return archive.RunSources(ctx, media, nas, o, disk, f)
+			})
+			if !mutated || !errors.Is(e, tc.want) || completed != (tc.want == nil) {
+				t.Fatalf("mutated=%t completed=%t err=%v want=%v", mutated, completed, e, tc.want)
+			}
+			if !loadReceipts(dir, cfg, cfg.SSID).stamps[pending] {
+				t.Fatal("lost verified work")
+			}
+			for _, file := range disk.reads {
+				if file == "a.mp4" || file == "c.mp4" {
+					t.Fatal("unexpected read", file)
+				}
+			}
+		})
+	}
+}

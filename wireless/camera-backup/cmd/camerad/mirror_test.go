@@ -82,3 +82,53 @@ func TestLiveTwoFolders(t *testing.T) {
 		remove(n)
 	}
 }
+
+func TestRoutedWifiInvalidatesPreviousDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name, before, after, mirror string
+		changed                     bool
+	}{
+		{"main to secondary", "home", "studio", "studio", true},
+		{"secondary to main", "studio", "home", "studio", true},
+		{"same target", "home", "office", "studio", false},
+		{"both destinations", "home", "studio", "", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := controller{
+				cfg:  profile{Settings: Settings{MirrorHost: "example", MirrorSSID: tc.mirror}},
+				wifi: wireless{current: accessPoint{name: tc.before}}, current: progress{phase: "verified"},
+				dash:       dashboard{Scanned: true, Free: 123, LastCheck: 12},
+				controlKey: "old", ticket: ticket{code: "test-only"},
+				powerAt: time.Now(), rescan: make(chan struct{}, 1),
+				catalog: []archive.Entry{{ID: "old"}}, fullReport: []archive.Entry{{ID: "old"}},
+				issues: map[string]string{"file": "missing"}, index: map[string]bool{"old": true},
+			}
+			c.observeWifi(accessPoint{name: tc.after}, "192.0.2.1", "sta")
+			if c.wifi.current.name != tc.after {
+				t.Fatal("network not updated")
+			}
+			for k, changed := range map[string]bool{
+				"pending": !c.dash.Scanned, "space": c.dash.Free == -1 && c.dash.LastCheck == 0,
+				"confirmation": c.ticket.code == "", "catalog": c.catalog == nil,
+				"receipts": c.index == nil, "issues": c.issues == nil, "report": c.fullReport == nil,
+				"state": c.current.phase == "idle", "action": c.controlKey != "old",
+				"shutdown": c.powerAt.IsZero(), "rescan": len(c.rescan) == 1,
+			} {
+				if changed != tc.changed {
+					t.Errorf("%s invalidated=%v, want %v", k, changed, tc.changed)
+				}
+			}
+		})
+	}
+}
+
+func TestRoutedDashboardRejectsUnattributedCache(t *testing.T) {
+	c := controller{dir: t.TempDir(), cfg: profile{Settings: Settings{MirrorHost: "example", MirrorSSID: "studio"}, Revision: "r"}}
+	if err := save(filepath.Join(c.dir, "index.json"), cache{Flat: true, Revision: "r", Free: 123, Stamps: map[string]bool{"other": true}}); err != nil {
+		t.Fatal(err)
+	}
+	c.loadDashboard()
+	if c.dash.Free != -1 || c.index != nil {
+		t.Fatal("restored a different destination's space or receipts")
+	}
+}

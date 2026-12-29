@@ -78,7 +78,8 @@ func (c *controller) loadDashboard() {
 	}
 	var x cache
 	b, e := os.ReadFile(filepath.Join(c.dir, "index.json"))
-	if e == nil && len(b) < 4<<20 && json.Unmarshal(b, &x) == nil && x.Flat && x.Revision == c.cfg.Revision {
+	// The legacy cache contains neither a destination nor a network identity.
+	if c.cfg.MirrorSSID == "" && e == nil && len(b) < 4<<20 && json.Unmarshal(b, &x) == nil && x.Flat && x.Revision == c.cfg.Revision {
 		c.index = x.Stamps
 		c.issues = x.Issues
 		c.dash.Free = x.Free
@@ -223,7 +224,8 @@ func (c *controller) refresh(ctx context.Context) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.cfg.Revision != cfg.Revision || c.cfg.Settings != cfg.Settings || c.last.ID != priorID || c.cancel != nil {
+	if c.cfg.Revision != cfg.Revision || c.cfg.Settings != cfg.Settings || c.last.ID != priorID || c.cancel != nil ||
+		c.wifiBusy() || c.inhibited() || cfg.routeToMirror(ssid) != cfg.routeToMirror(c.wifi.current.name) {
 		return
 	}
 	c.dash.Scanned = e == nil
@@ -256,6 +258,7 @@ func (c *controller) previews(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			return
+		case <-c.rescan:
 		case <-ticker.C:
 		}
 	}

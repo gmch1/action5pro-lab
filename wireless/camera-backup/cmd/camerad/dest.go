@@ -159,6 +159,10 @@ func (s Settings) secondary() Settings {
 
 type targetWork func(Settings, string, archive.Target, func(archive.Progress)) error
 
+func (s Settings) routeToMirror(ssid string) bool {
+	return s.MirrorHost != "" && s.MirrorSSID != "" && s.MirrorSSID == ssid
+}
+
 func (s Settings) targetSlots(ssid string) []int {
 	if s.MirrorHost == "" {
 		return []int{0}
@@ -166,7 +170,7 @@ func (s Settings) targetSlots(ssid string) []int {
 	if s.MirrorSSID == "" {
 		return []int{0, 1}
 	}
-	if s.MirrorSSID == ssid {
+	if s.routeToMirror(ssid) {
 		return []int{1}
 	}
 	return []int{0}

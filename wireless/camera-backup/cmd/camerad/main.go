@@ -44,6 +44,7 @@ type controller struct {
 	remote                                               bool
 
 	fullReport     []archive.Entry
+	rescan         chan struct{}
 	catalog        []archive.Entry
 	selection      []string
 	issues         map[string]string
@@ -285,7 +286,7 @@ func main() {
 	if err != nil || !dir.IsDir() || dir.Mode().Perm() != 0700 || dir.Sys().(*syscall.Stat_t).Uid != 0 {
 		os.Exit(2)
 	}
-	c := controller{current: progress{phase: "idle"}, lab: lab, dir: persistent, setupDelay: 12}
+	c := controller{current: progress{phase: "idle"}, lab: lab, dir: persistent, setupDelay: 12, rescan: make(chan struct{}, 1)}
 	if service {
 		exe, err := os.Executable()
 		if err != nil {
