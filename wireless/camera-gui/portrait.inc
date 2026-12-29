@@ -63,7 +63,7 @@ static void portrait_wifi(void){
         button(18,(AcRect){138,632,262,700},"空格",gray);
         button(19,(AcRect){270,632,394,700},symbols?"ABC":"#+=",gray);
     }else if(screen==FORM){
-        button(0,(AcRect){10,8,108,66},"返回",gray);button(7,(AcRect){202,8,390,66},"扫码设置",gray);
+        button(0,(AcRect){10,8,108,66},"返回",gray);make_text(panel,(AcRect){116,8,390,66},!strcmp(networks.state,"invalid")?"请检查输入":"SMB",white);
         for(int i=0;i<5;i++){
             int y=78+i*105;
             make_text(panel,(AcRect){10,y,390,y+44},names[i],white);

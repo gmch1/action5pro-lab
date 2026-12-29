@@ -325,12 +325,15 @@ static void wifi_tick(int32_t *changed){
         if(!wifi_dirty && !memcmp(&next,&networks,sizeof next))return;
         networks=next;
         if(screen==FORM&&!strcmp(next.mode,"nas")){
-            if(!strcmp(next.state,"accepted")){enter_hub();}
+            if(!strcmp(next.state,"accepted")){await_setup=1;section=TARGET;enter_hub();}
             else if(!form_ready&&next.count>=4){
                 for(int i=0;i<4;i++)if(strcmp(next.rows[i].name,"-"))strcpy(fields[i],next.rows[i].name);
                 if(!fields[2][0])strcpy(fields[2],"Action5Pro");
                 form_ready=1;
             }
+        }
+        if(screen==DETAIL&&section==TARGET&&!strcmp(next.mode,"sta")&&!strcmp(next.state,"connected")){
+            enter_hub();
         }
         if(screen==DETAIL){
             for(int i=0;i<next.count;i++)if(!strcmp(selected.name,next.rows[i].name)){selected=next.rows[i];break;}

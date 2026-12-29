@@ -211,7 +211,7 @@ func (c *controller) refresh(ctx context.Context) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.cfg.Revision != cfg.Revision || c.last.ID != priorID || c.cancel != nil {
+	if c.cfg.Revision != cfg.Revision || c.cfg.Settings != cfg.Settings || c.last.ID != priorID || c.cancel != nil {
 		return
 	}
 	c.dash.Scanned = e == nil

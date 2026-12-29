@@ -1,14 +1,17 @@
 # 无线备份使用指南
 
-[下滑入口](screens/control.png) · [第二屏 · 设备管理](screens/second.png) · [第三屏 · 存储](screens/third.png) · [系统设置入口](screens/settings.png) · [无线备份](screens/backup.png)
+[下滑入口](screens/control.png) · [第二屏 · 快捷备份](screens/second.png) · [第三屏 · 存储](screens/third.png) · [系统设置入口](screens/settings.png) · [备份设置](screens/backup.png)
 
 网页示例使用模拟数据。[电脑首页](../camera-web/screens/desktop.png) · [手机首页](../camera-web/screens/phone.png) · [相机控制](../camera-web/screens/camera.png) · [按天选片](../camera-web/screens/media.png)
 
 ## 第一次使用
 
-1. 下滑，向左滑一次到第二屏，点「连接 Wi-Fi」，加入家庭网络。
-2. 点「备份」旁的「设置」，填写 SMB 地址、共享名、备份文件夹、用户名和密码，点「保存」。也可以点「扫码设置」用手机或电脑填写，见[网页管理](../camera-web/README.md)。
-3. 以后接上电源，停止拍摄，点「备份」即可。第一次保存会测试连接，实际传输完成后才显示「备份完成」。
+1. 从预览顶部下滑，左滑一次。首次使用点「设置备份」。如果还没有联网，先连接 NAS 所在的 Wi-Fi。屏幕询问是否允许备份时，请核对网络名。
+2. 选择「手机扫码设置」或「在相机上设置」。填写 NAS 地址、共享名、文件夹、用户名和密码。保存后相机会测试连接，成功后才会使用新目标。
+3. 日常备份只需在第二屏点「立即备份」。传输中点大卡片暂停，暂停后可继续。退出页面不会中断传输。没有新文件时，点「检查并备份」会重新扫描并上传新发现的素材。
+4. 要修改配置，打开「系统设置」，点「无线麦克风」下方的「Wi-Fi / NAS」。在「备份目标」中修改地址或扫码，进入「备份设置」调整接电自动备份、完成后的动作、照片、预览和录音。
+
+[首次使用](screens/first-use.png) · [设置保存位置](screens/setup.png) · [设置菜单](screens/home.png)
 
 ## 在 NAS 上找文件
 

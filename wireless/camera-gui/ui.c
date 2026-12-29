@@ -363,7 +363,7 @@ static void show_panel(void) {
     AcPoint corners[]={{0,0},{width,0},{width,height},{0,height}};
     for(int i=0;i<4;i++)ew.touch_point[i](blocker,corners[i]);
     ew.add(panel,blocker,0);
-    wifi_reset();enter_hub();paint_wifi();
+    wifi_reset();section=SETTINGS_HOME;enter_hub();paint_wifi();
     ew.add(parent,panel,0);
     atomic_store(&ac_status.panel_visible,1);
 }
@@ -531,7 +531,8 @@ void ac_ui_tick(void *context,int32_t *changed) {
         shortcut_tick(control,changed);
         int playing=playback_page&&!page&&!control&&!panel;
         ac_status.playback=playing;
-        update_badge(playing?playback_page:page?NULL:control,changed);
+        int on_cards=control&&device_page&&int_at(control,CTRL_INDEX)==1;
+        update_badge(playing?playback_page:(page||on_cards)?NULL:control,changed);
         void *sys=ew.get_auto(ew.sys_object,ew.sys_class);
         if(sys){
             int active=ew.shutdown(sys)!=0;
@@ -579,5 +580,5 @@ void ac_ui_tick(void *context,int32_t *changed) {
     if(close_pending) {hide_panel();close_pending=0;if(changed)*changed=1;}
     if(open_pending) {show_panel();pending_parent=NULL;open_pending=0;if(changed)*changed=1;}
     refresh(changed);
-    if(shade&&screen==HUB&&!pair_view){hide_panel();if(changed)*changed=1;}
+    if(shade&&screen==HUB&&section==SETTINGS_HOME&&!pair_view){hide_panel();if(changed)*changed=1;}
 }

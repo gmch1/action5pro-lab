@@ -15,6 +15,8 @@ func (c *controller) toolsCommand(ctx context.Context, line string) string {
 		return "W1 nas - invalid\n.\n"
 	}
 	switch args[1] {
+	case "pref":
+		return c.preference(ctx, args)
 	case "home":
 		return c.hub(ctx)
 	}
