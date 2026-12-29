@@ -159,17 +159,22 @@ func (s Settings) secondary() Settings {
 
 type targetWork func(Settings, string, archive.Target, func(archive.Progress)) error
 
+func (s Settings) targetSlots(ssid string) []int {
+	if s.MirrorHost == "" {
+		return []int{0}
+	}
+	if s.MirrorSSID == "" {
+		return []int{0, 1}
+	}
+	if s.MirrorSSID == ssid {
+		return []int{1}
+	}
+	return []int{0}
+}
+
 func runDestinations(ctx context.Context, cfg profile, ssid, trigger string, notify func(archive.Progress), work targetWork) error {
 	s := cfg.Settings
-	var targets []int
-	if s.MirrorHost != "" && s.MirrorSSID != "" && s.MirrorSSID == ssid {
-		targets = []int{1}
-	} else {
-		targets = []int{0}
-		if s.MirrorHost != "" && s.MirrorSSID == "" {
-			targets = append(targets, 1)
-		}
-	}
+	targets := s.targetSlots(ssid)
 	var incomplete bool
 	var prior *archive.Summary
 	var sent, wire, offset int64

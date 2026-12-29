@@ -213,43 +213,50 @@ func backup(ctx context.Context, cfg profile, dir string, lab bool, trigger stri
 		if e != nil {
 			return e
 		}
-		return withNetwork(ctx, selected, notify, func() error {
-			opt := options(s)
-			opt.Keys = keys
-			return runDestinations(ctx, cfg, selected.SSID, trigger, notify, func(s Settings, revision string, t archive.Target, notify func(archive.Progress)) error {
-				s.Path = s.base()
-				if check {
-					if err := probeTarget(t, s.Path); err != nil {
-						return err
+		opt := options(s)
+		opt.Keys = keys
+		opt.Audit = auditing(trigger)
+		run := func(opt archive.Options, notify func(archive.Progress)) error {
+			return withNetwork(ctx, selected, notify, func() error {
+				return runDestinations(ctx, cfg, selected.SSID, trigger, notify, func(s Settings, revision string, t archive.Target, notify func(archive.Progress)) error {
+					s.Path = s.base()
+					if check {
+						if err := probeTarget(t, s.Path); err != nil {
+							return err
+						}
+						if cap, ok := t.(archive.Capacity); ok {
+							free, known := cap.Space(s.Path)
+							notify(archive.Progress{Phase: "validating", Free: free, SpaceKnown: known})
+						}
+						return nil
 					}
-					if cap, ok := t.(archive.Capacity); ok {
-						free, known := cap.Space(s.Path)
-						notify(archive.Progress{Phase: "validating", Free: free, SpaceKnown: known})
-					}
-					return nil
-				}
 
-				if auditing(trigger) {
-					opt.Audit = true
-					return archive.RunSources(ctx, media, s.Path, opt, t, notify)
-				}
-				var dst archive.Target = t
-				if s.Protocol == "dav" && trigger == "discard" {
-					return nil
-				}
-				if !lab && revision != "" && s.Protocol != "dav" {
-					tr := &tracked{Target: t, journal: filepath.Join(dir, "partial-"+revision+".json"), revision: revision, prefix: s.Path}
-					if err := tr.recover(); err != nil {
-						return err
+					if auditing(trigger) {
+						opt.Audit = true
+						return archive.RunSources(ctx, media, s.Path, opt, t, notify)
 					}
-					if trigger == "discard" {
-						return tr.discard()
+					var dst archive.Target = t
+					if s.Protocol == "dav" && trigger == "discard" {
+						return nil
 					}
-					dst = tr
-				}
-				return archive.RunSources(ctx, media, s.Path, opt, dst, notify)
+					if !lab && revision != "" && s.Protocol != "dav" {
+						tr := &tracked{Target: t, journal: filepath.Join(dir, "partial-"+revision+".json"), revision: revision, prefix: s.Path}
+						if err := tr.recover(); err != nil {
+							return err
+						}
+						if trigger == "discard" {
+							return tr.discard()
+						}
+						dst = tr
+					}
+					return archive.RunSources(ctx, media, s.Path, opt, dst, notify)
+				})
 			})
-		})
+		}
+		if check || trigger == "discard" || lab {
+			return run(opt, notify)
+		}
+		return incremental(ctx, dir, cfg, selected.SSID, media, opt, notify, run)
 	})
 	if cause := context.Cause(ctx); cause != nil && (err == nil || err == context.Canceled) {
 		return cause

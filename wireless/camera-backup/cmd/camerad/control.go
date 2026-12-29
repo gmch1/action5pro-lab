@@ -94,8 +94,14 @@ func (c *controller) update(p archive.Progress) {
 	} else {
 		c.meter.sample(time.Now(), p, &c.dash)
 	}
-	if p.Total > 0 {
+	if p.Snapshot != nil {
 		c.complete = p.Snapshot
+		// An empty plan is not terminal until the power guard and journal finish.
+		if p.Total == 0 {
+			return
+		}
+	}
+	if p.Total > 0 {
 		c.failedFile = p.Name
 		c.current = progress{p.Phase, min(99, int(p.Bytes*100/p.Total)), p.Index, p.Count}
 	} else {

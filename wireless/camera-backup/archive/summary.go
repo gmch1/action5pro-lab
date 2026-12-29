@@ -6,7 +6,7 @@ import (
 	"fmt"
 )
 
-// Stamps are for UI estimates only. Never authorize skipping a remote read.
+// Stamps identify local versions. Audits always read the remote bytes.
 type Entry struct {
 	Digest          string `json:"-"`
 	ID, Name, State string

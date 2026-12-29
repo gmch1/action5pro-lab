@@ -88,7 +88,10 @@ func (c *controller) loadDashboard() {
 func (c *controller) finishRecord(phase string) error {
 	c.last.totals = c.dash.totals
 	c.last.Duration = max(0, c.last.At-c.last.Started)
-	if phase == "empty" && !fullAudit(c.trigger) {
+	if phase == "empty" {
+		c.last.totals = totals{}
+	}
+	if phase == "empty" && c.complete == nil && !fullAudit(c.trigger) {
 		c.catalog = nil
 		c.dash.Size = 0
 		c.last.Size = 0
@@ -114,15 +117,16 @@ func (c *controller) finishRecord(phase string) error {
 	}
 	if fullAudit(c.trigger) {
 		c.dash.Scanned = false
-		if c.complete != nil && (phase == "verified" || phase == "mismatch") {
+		if c.complete != nil && (phase == "verified" || phase == "empty" || phase == "mismatch") {
 			c.fullReport = c.complete.Entries
 		}
 		return nil
 	}
-	if c.complete != nil && (phase == "verified" || phase == "mismatch" && c.trigger == "audit") {
+	if c.complete != nil && (phase == "verified" || phase == "empty" || phase == "mismatch" && c.trigger == "audit") {
 		if len(c.last.Keys) == 0 {
 			c.index = c.complete.Stamps
 			c.catalog = c.complete.Entries
+			c.dash.Files = len(c.catalog)
 			c.issues = map[string]string{}
 			for i, r := range c.catalog {
 				if c.index[r.ID] {
@@ -195,7 +199,7 @@ func (c *controller) summary() string {
 	return b.String()
 }
 
-// A preview is metadata only. A full job always reopens the selected target.
+// Previews use local metadata only. Explicit audits always read the target.
 func (c *controller) refresh(ctx context.Context) {
 	c.mu.Lock()
 	if c.cancel != nil || c.wifiBusy() || c.cfg.validate() != nil {
@@ -203,7 +207,15 @@ func (c *controller) refresh(ctx context.Context) {
 		return
 	}
 	cfg, prev, priorID := c.cfg, c.index, c.last.ID
+	ssid := c.wifi.current.name
+	if ssid == "" {
+		ssid = cfg.SSID
+	}
+	dir, lab := c.dir, c.lab
 	c.mu.Unlock()
+	if !lab && dir != "" {
+		prev = loadReceipts(dir, cfg, ssid).stamps
+	}
 	var snap archive.Summary
 	src, _, e := sources(ctx, cfg.Settings, c.lab)
 	if e == nil {
@@ -219,9 +231,10 @@ func (c *controller) refresh(ctx context.Context) {
 		c.catalog = nil
 		return
 	}
+	c.index = prev
 	c.catalog = snap.Entries
 	for i, row := range c.catalog {
-		if state := c.issues[row.ID]; state != "" {
+		if state := c.issues[row.ID]; state != "" && !prev[row.ID] {
 			c.catalog[i].State = state
 		}
 	}
@@ -270,8 +283,7 @@ func (c *controller) extraDue(now time.Time) bool {
 	return c.last.Trigger == "newmedia" && c.extraAttempts > 0 && c.extraAttempts < 3 && age >= 60 && retryable(c.last.Phase)
 }
 
-// Only supplemental runs can narrow their scope from the metadata index.
-// The initial charge run, manual backup and all audits still read every file.
+// Supplemental batches cap the number of new clips per job.
 // A routed profile can point at a different NAS since the previous run.
 func (c *controller) segmentBatch() []string {
 	if c.cfg.MirrorSSID != "" || !c.dash.Scanned {

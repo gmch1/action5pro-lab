@@ -79,6 +79,8 @@ type Source struct {
 	Identity func() (string, error)
 }
 type Options struct {
+	// Invoked only after the final path and local file both passed verification.
+	Confirmed                  func(string) error
 	Flat                       bool
 	Dashcam                    bool
 	Keys                       []string
@@ -493,6 +495,33 @@ func RunSources(ctx context.Context, sources []Source, prefix string, options Op
 	}
 	sums := make([]digest, len(p.files))
 	names := make([]string, len(p.files))
+	recheck := func(i int, x item) error {
+		if err := verify(ctx, t, names[i], x, sums[i], func(n int64) {
+			stats.Name = x.rel
+			stats.Phase = "recheck"
+			stats.Index = i + 1
+			stats.Wire += max(0, done+n-stats.Bytes)
+			stats.Bytes = done + n
+			notify(stats)
+		}); err != nil {
+			return err
+		}
+		cur, e := local(ctx, x)
+		if e != nil {
+			return e
+		}
+		if cur != sums[i] {
+			return ErrChanged
+		}
+		if options.Confirmed != nil {
+			if err := options.Confirmed(x.stamp()); err != nil {
+				return err
+			}
+		}
+		stats.Verified++
+		done += x.info.Size()
+		return nil
+	}
 	for i, x := range p.files {
 		start := stats.Sent
 		uploaded := false
@@ -561,27 +590,19 @@ func RunSources(ctx context.Context, sources []Source, prefix string, options Op
 			stats.Existing++
 		}
 		done += 2 * x.info.Size()
+		// Checkpoint each file before proceeding when resuming is supported.
+		if options.Confirmed != nil {
+			if e := recheck(i, x); e != nil {
+				return e
+			}
+		}
 	}
-	for i, x := range p.files {
-		if err = verify(ctx, t, names[i], x, sums[i], func(n int64) {
-			stats.Name = x.rel
-			stats.Phase = "recheck"
-			stats.Index = i + 1
-			stats.Wire += max(0, done+n-stats.Bytes)
-			stats.Bytes = done + n
-			notify(stats)
-		}); err != nil {
-			return err
+	if options.Confirmed == nil {
+		for i, x := range p.files {
+			if e := recheck(i, x); e != nil {
+				return e
+			}
 		}
-		cur, e := local(ctx, x)
-		if e != nil {
-			return e
-		}
-		if cur != sums[i] {
-			return ErrChanged
-		}
-		stats.Verified++
-		done += x.info.Size()
 	}
 	q, err := collect(ctx, sources, options)
 	if err != nil {
