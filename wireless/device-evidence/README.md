@@ -2,7 +2,7 @@
 
 记录截止 2026-12-29。结果来自一台特定固件的 AC204。真机模拟触摸、模拟后端和真实数据传输分别记录。一次部署成功无法覆盖其他固件、新设备首次安装或所有故障场景。
 
-[使用指南](../camera-gui/MANAGEMENT.md) · [界面截图](../camera-gui/SCREENS.md) · [历史实验及原始计数](HISTORY.md) · [恢复方案与待测场景](../camera-backup/deploy/RECOVERY.md)
+[固件兼容性](COMPATIBILITY.md) · [使用指南](../camera-gui/MANAGEMENT.md) · [界面截图](../camera-gui/SCREENS.md) · [历史实验及原始计数](HISTORY.md) · [恢复方案与待测场景](../camera-backup/deploy/RECOVERY.md)
 
 ## 当前结论
 

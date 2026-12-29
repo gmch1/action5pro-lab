@@ -6,10 +6,10 @@
 
 | 使用场景 | 文档 |
 | --- | --- |
-| 安装或使用相机 | [无线模块入口](wireless/README.md) · [安装与升级](wireless/camera-backup/deploy/README.md) · [机身操作](wireless/camera-gui/MANAGEMENT.md) · [网页管理](wireless/camera-web/README.md) |
+| 安装或使用相机 | [首次安装前检查](wireless/camera-backup/deploy/FIRST_INSTALL.md) · [安装与升级](wireless/camera-backup/deploy/README.md) · [机身操作](wireless/camera-gui/MANAGEMENT.md) · [网页管理](wireless/camera-web/README.md) |
 | 菜单消失或升级异常 | [当前可用的排查与恢复](wireless/camera-backup/deploy/README.md#只读检查) · [自动恢复设计（待实现）](wireless/camera-backup/deploy/RECOVERY.md) |
-| 理解源码 | [整体架构](docs/08-project-roadmap.md) · [原厂 GUI 接入原理](wireless/camera-gui/ARCHITECTURE.md) · [增量备份](wireless/camera-backup/README.md) |
-| 了解测试覆盖 | [实机结果和未验证项](wireless/device-evidence/README.md) |
+| 理解源码 | [无线模块入口](wireless/README.md) · [整体架构](docs/08-project-roadmap.md) · [原厂 GUI 接入原理](wireless/camera-gui/ARCHITECTURE.md) · [增量备份](wireless/camera-backup/README.md) |
+| 了解测试覆盖 | [固件兼容性](wireless/device-evidence/COMPATIBILITY.md) · [实机结果和未验证项](wireless/device-evidence/README.md) |
 
 **仅适用于已有管理员访问且固件匹配的 AC204。** 已有单机安装、升级和备份实测，尚未完成全流程验收。网页遥控拍摄、真实原片删除、物理断电恢复、SD 热插拔、自动关机和长期运行仍待验证。请先用测试素材。备份不会自动删除原片，网页另有需要明确确认的单文件永久删除功能。
 

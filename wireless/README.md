@@ -4,7 +4,7 @@
 
 | 你要做什么 | 从这里开始 |
 | --- | --- |
-| 首次安装、升级、移除 | [部署手册](camera-backup/deploy/README.md) |
+| 首次安装、升级、移除 | [首次安装前检查](camera-backup/deploy/FIRST_INSTALL.md) · [部署手册](camera-backup/deploy/README.md) |
 | 连接 Wi-Fi、设置备份、查找 NAS 文件 | [机身使用指南](camera-gui/MANAGEMENT.md) · [页面截图](camera-gui/SCREENS.md) |
 | 管理保存的网络或开启 SSH | [Wi-Fi 与 SSH](camera-gui/WIFI.md) · [可选临时密码组件](camera-backup/ssh/README.md) |
 | 通过手机或电脑设置、选片和核验 | [网页管理台](camera-web/README.md) · [电脑截图](camera-web/screens/desktop.png) · [手机截图](camera-web/screens/phone.png) |

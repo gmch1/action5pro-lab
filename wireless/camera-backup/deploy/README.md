@@ -4,6 +4,8 @@
 
 ## 安装前
 
+首次安装先完成[维护通道与免交互登录检查](FIRST_INSTALL.md)，并核对[固件兼容性](../../device-evidence/COMPATIBILITY.md)。推送脚本使用批处理模式。仅有 6 位临时密码时，先向相机添加开发机公钥。
+
 - 仅适用于已有 root SSH、固件指纹匹配的 AC204。安装包不会替你开通首次 SSH。升级前保留独立的 USB 维护通道，备份现有配置，旧版可能不识别新字段。
 - 接通外部供电，电量至少 40%，停留在空闲预览。结束拍摄、回放、配对、切网和备份任务。安装过程中后屏 GUI 会重启。当前脚本不能排除所有拍摄竞态。
 - 下文将开发机命令和相机命令分开。开发机从仓库根目录先执行 `cd wireless`，把 `CAMERA_IP` 设为当前已核验的相机地址。需要 Python 3、Go 1.22 或兼容版本、nm、AArch64 Linux GCC 或 [Zig 构建环境](../../camera-gui/README.md#构建与测试)。
@@ -16,10 +18,10 @@
 set -e
 sh camera-gui/build.sh
 (cd camera-backup && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w' -o ../artifacts/gui/camerad ./cmd/camerad)
-python3 -B camera-backup/deploy/push.py --camera "root@${CAMERA_IP:?请设置相机地址}" --boot
+python3 -B camera-backup/deploy/push.py --camera "root@${CAMERA_IP:?请设置相机地址}" --port "${CAMERA_PORT:-22}" --boot
 ```
 
-首次安装和升级使用相同命令。默认连接端口 22，使用机身限时 SSH 时加 `--port 2222`。仅推送正式版 `menu.so`。脚本校验发布文件、机型及后屏指纹，通过 `/data/ac204-nas/current` 指向按内容命名的发布目录。
+首次安装和升级使用相同命令。上方命令默认使用端口 22。机身 SSH 用户先在同一终端设置 `CAMERA_PORT=2222`。仅推送正式版 `menu.so`。脚本校验发布文件、机型及后屏指纹，通过 `/data/ac204-nas/current` 指向按内容命名的发布目录。
 
 **省略 `--boot` 会关闭本项目的开机启动，包括升级时。** 选择开机启动时，安装器在 `/etc/init.post_boot.sh` 管理一段启动命令。它不把 SSH 设置成开机自启。看到 `systemctl is-enabled ac204-nas.service` 返回 `disabled` 时还要检查启动块。
 
@@ -27,10 +29,10 @@ python3 -B camera-backup/deploy/push.py --camera "root@${CAMERA_IP:?请设置相
 
 ## 只读检查
 
-**开发机。** 有本地构建时可比较版本目录名。按实际连接端口添加 `--port 2222`。
+**开发机。** 有本地构建时可比较版本目录名。沿用推送时的地址和端口。
 
 ```sh
-python3 -B camera-backup/deploy/push.py --camera "root@${CAMERA_IP:?请设置相机地址}" --check
+python3 -B camera-backup/deploy/push.py --camera "root@${CAMERA_IP:?请设置相机地址}" --port "${CAMERA_PORT:-22}" --check
 ```
 
 查看输出里的 `match True` 或 `match False`。脚本只比较本地清单推导的目录名和远端 current 链接，版本不匹配时也可能返回退出码 0。它不能证明磁盘内容完整、后台已运行或插件已加载。
@@ -113,6 +115,6 @@ ssh root@"$CAMERA_IP" 'python3 -I -B -' < camera-backup/deploy/prepare_ssh.py
 
 导入程序检查机型、已知二进制摘要和密钥文件权限，仅在设备本地将运行所需文件复制到管理员私有目录 `/data/ac204-nas/ssh`。不会覆盖已有安装或启动服务。授权列表是独立副本，撤销公钥时请同时更新该目录下的 `home/.ssh/authorized_keys`。卸载备份服务不会删除这个目录，转交设备前需单独清理，先关闭 SSH 并保留独立维护通道。
 
-从机身打开后，用 `python3 -B camera-backup/deploy/push.py --camera "root@$CAMERA_IP" --port 2222 --boot` 可通过此连接升级。升级程序检测到本项目的手动联网标记时会尝试保留连接。普通停止服务仍按原有策略恢复热点。
+[确认公钥登录可用](FIRST_INSTALL.md)后，从机身开启 SSH，用 `python3 -B camera-backup/deploy/push.py --camera "root@$CAMERA_IP" --port 2222 --boot` 可通过此连接升级。升级程序检测到本项目的手动联网标记时会尝试保留连接。普通停止服务仍按原有策略恢复热点。
 
 需要 6 位一次性密码时，另行准备[临时密码组件](../ssh/README.md)。仅运行公钥导入脚本不会启用密码登录。

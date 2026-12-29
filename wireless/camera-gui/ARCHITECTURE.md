@@ -4,23 +4,59 @@
 
 [看界面](SCREENS.md) · [安装与故障处理](../camera-backup/deploy/README.md) · [实机验证](../device-evidence/README.md) · [待实施的恢复设计](../camera-backup/deploy/RECOVERY.md)
 
-## 从配置文件到一次点击
+## 系统架构
 
-```text
-原厂 gui.service（后屏进程）
-  └─ 读取仅对本进程可见的插件配置副本
-      └─ menu.so 导出 gui_image_loader_create
-          ├─ 调用原厂 libgui_image_loader.so，交回原图片接口
-          └─ 注册 EW 回调
-              ├─ UI 线程维护设置项、下拉第二屏和详情页
-              └─ 后台线程读状态、提交操作
-                         │
-              /run/ac204-nas-ui/backup.sock
-                         │
-            camerad（独立的相机后台进程）
-              ├─ 网络、SSH、备份任务
-              └─ 机身发起配对后提供 HTTPS 管理台
+图中两个进程分别由 systemd 管理。后屏插件在原厂 GUI 进程内运行。传输由相机后台直接完成，手机或电脑退出管理台不会切断相机到 NAS 的传输。
+
+```mermaid
+flowchart TB
+    subgraph GUI["后屏进程 · gui.service"]
+        loader["原厂 GUI"] -->|读取私有配置副本| proxy["menu.so"]
+        proxy -->|转发图片加载| original["原厂图片加载器"]
+        proxy -->|注册 EW 回调| ui["原生页面和点击事件"]
+        ui <-->|请求与状态快照| worker["插件工作线程"]
+    end
+    subgraph NAS["相机后台 · ac204-nas.service"]
+        daemon["camerad"] --> archive["增量计划与内容核验"]
+        daemon --> controls["Wi-Fi 与限时 SSH 管理"]
+    end
+    worker <-->|本地 Unix 套接字| daemon
+    browser["手机或电脑"] <-->|短期 HTTPS 配对| daemon
+    media["内置存储与 SD 卡"] --> archive
+    archive <-->|上传与读回| target["NAS"]
 ```
+
+## 点击备份后发生什么
+
+```mermaid
+sequenceDiagram
+    participant U as 使用者
+    participant G as 后屏 UI
+    participant W as 插件工作线程
+    participant C as camerad
+    participant N as NAS
+    U->>G: 点立即备份
+    G->>G: 核对页面、按钮和当前任务
+    G->>W: 提交操作
+    W->>C: start
+    C-->>W: 返回当前任务状态
+    C->>C: 复核本地文件与目标成功记录
+    alt 没有待传文件
+        C-->>W: 查询结果为 empty，无需连接 NAS
+    else 有待处理文件
+        C->>N: 检查目标，按需上传和读回
+        N-->>C: 返回数据或错误
+        C->>C: 记录通过核验的文件
+    end
+    loop 页面可见时
+        W->>C: 查询任务进度与首页状态
+        C-->>W: 进度、待传数量或错误
+        W-->>G: 更新本地快照
+        G-->>U: 刷新状态与可用按钮
+    end
+```
+
+图中省略了供电、拍摄状态检查和网络恢复。工作线程通过轮询获取进度，传输中就能更新页面。首次配置、网络授权、暂停和重试由各自状态决定。
 
 以备份为例。第二屏有待传文件时，用户点「立即备份」。[快捷页](shortcut.inc)的 `device_page_backup` 记录点击，`shortcut_tick` 检查当前页、按钮和任务状态。[菜单逻辑](hub.inc)决定进入首次配置还是提交任务。[工作线程](job.c)把请求交给 [camerad](../camera-backup/cmd/camerad/control.go)。文件扫描、网络传输和核验都在后台完成。用户关掉页面后，已经启动的任务可以继续。
 
@@ -38,6 +74,41 @@
 [部署管理器](../camera-backup/deploy/manage.py)的 `stage()` 校验发布清单并准备运行目录。[session.py](session.py) 的 `check()` 核对机型、三个原厂文件的摘要、服务身份、电量、媒体占用和已有覆盖规则。`config()` 要求图片加载入口唯一且仍指向预期原厂库，只在配置副本里更换该入口。
 
 `start()` 先设 180 秒回退定时器，再通过 `BindReadOnlyPaths` 让新启动的后屏 GUI 在自己的挂载命名空间中读到副本。系统级临时规则撤销后，**当前进程仍持有私有挂载**。下一次单独重启 GUI 时，原厂配置会重新生效。开机启动后台、当前 GUI 已加载插件、菜单此刻正在显示，是三个独立状态。
+
+### 正式版启动与回退
+
+下图描述当前后台独立启动的路径。安装器会直接调用 `panel()`，不需要等 9 秒。图中的 180 秒定时器只保护挂载初期，正式版成功保留后就会取消。
+
+```mermaid
+sequenceDiagram
+    participant B as systemd
+    participant M as manage.py
+    participant S as session.py
+    participant G as 后屏 GUI
+    B->>M: stage 校验并准备运行文件
+    B->>B: 启动 camerad，安排一次延时任务
+    B->>M: 约 9 秒后尝试 panel
+    alt 已检测到运行目录映射
+        M-->>B: 直接返回，仍需独立核对版本
+    else 未加载且预检通过
+        M->>S: menu
+        S->>B: 先设 180 秒回退，再应用临时规则
+        B->>G: 重启并读取私有配置副本
+        G-->>S: 通过状态文件报告 PID 和回调
+        S->>B: 撤销临时规则并重新加载配置
+        M->>M: 复核 PID、回调进展和帧事件
+        alt 健康检查通过
+            M->>S: keep，取消超时回退
+        else 加载或检查失败
+            M->>S: 尝试 rollback
+            S->>B: 无媒体占用时尝试恢复原厂 GUI
+        end
+    else 预检不通过
+        M-->>B: 结束本次尝试
+    end
+```
+
+如果定时器到期时发现媒体占用，脚本会退出，当前版本不会自动补做回退。若后台仍在而菜单已消失，遵循[按症状恢复](../camera-backup/deploy/README.md#按症状恢复)。新设计中的短时救援和长期守护尚未上线。
 
 ## 2. 插件代理与线程
 
@@ -78,6 +149,21 @@
 | `callback_ticks` 增长 | 回调正在进入，还需核对 PID、错误码、页面响应和返回路径 |
 | GUI PID 已变，状态文件仍显示旧 PID | 旧快照不能说明新进程已加载菜单 |
 | 备份正常，菜单消失 | 先查 GUI 是否独立重启，再看插件映射和定时器。保留原有网络连接 |
+
+### 内部接口索引
+
+这些名称用于从行为定位本仓库源码。涉及字段偏移、函数签名或回调所有权的代码必须按[已核对的固件构建](../device-evidence/COMPATIBILITY.md)复查。
+
+| 行为 | 对应入口或符号 | 本仓库实现 | 适配时应核对 |
+| --- | --- | --- | --- |
+| 图片插件入口 | `gui_image_loader_create` | [代理](plugin.c) · [配置副本](session.py) | 唯一入口、原厂库路径、返回接口 |
+| 注册 UI 更新 | `get_gui_service_handle`、`EwGuiRegisterUserEvent` | [attach_extension](plugin.c) | 事件槽是否已占用、回调线程是否一致 |
+| 查找和创建控件 | `CoreGroup_FindNextView`、`EwNewObjectIndirect` | [对象遍历与控件创建](ui.c) | 类型、父对象、控件寿命 |
+| 加载设置列表 | `CameraCtrlCameraSettingPage_OnLoadItem` | [inspect_menu / menu_load](ui.c) | 原行数、插入点和回调是否仍归本项目 |
+| 插入快捷页 | `CoreGroup__AddBehind` | [shortcut_tick](shortcut.inc) | 原厂容器、存储页归属、横竖屏尺寸 |
+| 结束滑动 | `CameraCtrlCameraCtrlPage_UpdateCurrentDot`、`CameraCtrlDotStyleScrollBar_OnSetCurrentPage` | [swap_snap / snap_dot](shortcut.inc) | 页码与偏移一致，退出时恢复原回调 |
+| 提交点击 | `WidgetsListItem_OnSetOnPressSlot` | [make_hit](ui.c) · [控件测试](test_controls.c) | 区分说明文字和按钮，忽略旧页面事件 |
+| 隐藏工厂模式文字 | `CoreGroup__OnSetVisible` | [find_three](ui.c) | 只作用于预览页指定的文字对象 |
 
 ## 5. 维护与固件适配
 
