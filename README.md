@@ -1,9 +1,14 @@
 # Action5 Pro Lab
 
-**Action5 Pro Lab**（建议仓库名：`action5pro-lab`）是专门面向
-**DJI Osmo Action 5 Pro（AC204）** 的工程化扩展项目。它从 Qualcomm
-9008/EDL 备份、A/B 槽判断和 FACTORY 启动验证开始，后续将继续实现家庭 Wi-Fi、
-NAS 自动同步、充电时本地转码，以及相机设置界面扩展。
+**Action5 Pro Lab** 面向 DJI Osmo Action 5 Pro（AC204），涵盖设备备份与恢复、家庭 Wi-Fi、NAS 备份、原生后屏菜单和网页管理。充电转码仍在规划中。
+
+## 无线备份与相机管理（实验版）
+
+[项目入口](wireless/README.md) · [安装与回滚](wireless/camera-backup/deploy/README.md) · [机身操作](wireless/camera-gui/MANAGEMENT.md) · [电脑与手机管理台](wireless/camera-web/README.md) · [验证清单](wireless/device-evidence/README.md)
+
+**脱敏发布版未重新完成实机验收。** 网页遥控拍摄、原片删除、物理断电恢复、SD 热插拔、自动关机和长期运行等仍未验证。请先用测试素材验证。备份不会自动删除原片，网页另有需要明确确认的单文件永久删除功能。
+
+无线模块的构建和部署命令从 `wireless/` 目录执行。原有设备维护工具仍在仓库根目录。
 
 本项目只支持 Action 5 Pro，不是 DJI Action 系列或 QCS8550 设备的通用项目。
 Action 4、其他 Action 型号、Pocket 系列以及其他厂商设备均不在支持范围内。
@@ -13,7 +18,7 @@ Action 4、其他 Action 型号、Pocket 系列以及其他厂商设备均不在
 - 原厂或修改后的固件、ABL、boot、devinfo、GPT 镜像；
 - Firehose programmer/loader 本体；
 - 设备序列号、USB 唯一标识和设备绑定哈希；
-- Wi-Fi、NAS、局域网地址、密钥或个人文件；
+- 真实 Wi-Fi 名称、NAS 账号、局域网地址、密钥或个人文件；
 - 本机使用的设备绑定写入工具。
 
 ## 已验证结论

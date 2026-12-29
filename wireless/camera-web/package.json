@@ -1,0 +1,6 @@
+{
+ "name":"action5-console","private":true,"version":"1.0.0",
+ "scripts":{"dev":"next dev","build":"next build --webpack && python3 pack.py","format":"prettier --write pages components styles.css next.config.mjs"},
+ "dependencies":{"next":"16.5.3","react":"19.3.1","react-dom":"19.3.1","lucide-react":"0.511.0"},
+ "devDependencies":{"prettier":"3.5.3"}
+}

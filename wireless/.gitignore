@@ -1,0 +1,11 @@
+artifacts/
+__pycache__/
+*.pyc
+.env*
+settings.json
+history.json
+index.json
+last.json
+partial-*
+*.pem
+*.key

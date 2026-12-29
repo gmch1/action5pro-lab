@@ -22,7 +22,11 @@ DJI Osmo Action 5 Pro
 明确不支持 Action 4、后续 Action 型号、Pocket 系列或其他 QCS8550 设备。文档
 中提到的“设备”“相机”和“Action5 Pro”均指 AC204，除非章节另有说明。
 
-## 计划中的模块
+## 当前实现与验证边界
+
+[无线模块](../wireless/README.md)已提供 Go 服务 `camerad`、网页管理台与后屏入口。当前以 SMB 为主，其他协议的测试范围和未验证项见[验证清单](../wireless/device-evidence/README.md)。以下为设计目标，不代表所有功能已通过实机测试。
+
+## 模块规划
 
 ### 1. 启动与恢复
 

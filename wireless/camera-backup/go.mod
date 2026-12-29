@@ -1,0 +1,19 @@
+module camera-backup
+
+go 1.22
+
+require (
+	github.com/hirochachacha/go-smb2 v1.1.0
+	github.com/pkg/sftp v1.13.7
+	github.com/skip2/go-qrcode v0.0.0-20200617195104-da1b6568686e
+	github.com/willscott/go-nfs-client v0.0.1
+	golang.org/x/crypto v0.33.0
+	golang.org/x/net v0.35.0
+)
+
+require (
+	github.com/geoffgarside/ber v1.1.0 // indirect
+	github.com/kr/fs v0.1.0 // indirect
+	github.com/rasky/go-xdr v0.0.0-20170124162913-1a41d1a06c93 // indirect
+	golang.org/x/sys v0.30.0 // indirect
+)

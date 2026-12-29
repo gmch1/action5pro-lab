@@ -50,3 +50,7 @@ EDL 客户端安装的 Python 包是其传递依赖，不复制进本仓库；�
 
 公开 Git 树只包含项目自行编写的文档、只读安全包装器和测试。包装器通过子进程
 调用外部 EDL 客户端，没有复制或 vendoring 上述第三方源码和二进制。
+
+## 无线备份与网页管理
+
+`wireless/camera-backup/cmd/camerad/site.zip` 是由本项目网页源码生成的静态资源包，包含页面、脚本和样式。前端依赖版本见 [npm 锁文件](wireless/camera-web/package-lock.json)，后台依赖见 [Go 模块](wireless/camera-backup/go.mod)。部分机身集成代码改编自 AlliotTech/action-control，随附 [MIT 许可](wireless/camera-gui/LICENSE.AlliotTech)。
