@@ -205,7 +205,7 @@ static void show_ssh(void){
         int mid=portrait?190:121;
         rounded((AcRect){w/2-41,mid-35,w/2+41,mid+35},gray);
         terminal(w/2,mid,white);
-        const char *hint="允许电脑登录相机";
+        const char *hint="在电脑上登录相机";
         if(missing)hint="相机未安装 SSH";
         else if(!strcmp(networks.state,"busy"))hint="相机正在使用，请稍后重试";
         else if(!strcmp(networks.state,"failed"))hint="开启失败，请重试";

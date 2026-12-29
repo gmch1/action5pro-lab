@@ -20,10 +20,20 @@
 
 ## 后屏试验版截图
 
-以下图片从相机读取。无线网络和首次设置使用模拟数据。截图拍摄后又调整了热点切换确认和备份按钮的触摸处理，尚未在真机复测。
+以下图片从相机读取。无线网络和首次设置使用模拟数据。截图拍摄后又调整了热点切换确认和备份按钮的触摸处理，备份按钮已在下方竖屏试验版复测。未在真机再次执行热点切换。
 
 | 系统设置 | 备份设置 |
 | --- | --- |
 | ![系统设置](screens/home.png) | ![备份设置](screens/backup.png) |
 | 无线网络 | 首次设置 |
 | ![无线网络](screens/wifi-example.png) | ![首次设置](screens/first-use.png) |
+
+## 竖屏实机截图
+
+AC204 后屏试验版使用模拟触摸。首次配置、网络名、文件数量和 SSH 开启状态使用示例数据，图中地址和密码不能用于登录。已验证点击「设置备份」进入目标配置页。
+
+| 首次使用 | 备份目标 | 确认网络 |
+| --- | --- | --- |
+| ![首次使用](screens/portrait-first.png) | ![备份目标](screens/portrait-target.png) | ![确认网络](screens/portrait-trust.png) |
+| 有文件待备份 | SSH 关闭 | SSH 开启示例 |
+| ![待备份](screens/portrait-pending.png) | ![SSH 关闭](screens/portrait-ssh-off.png) | ![SSH 开启](screens/portrait-ssh-example.png) |

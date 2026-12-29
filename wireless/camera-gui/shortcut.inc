@@ -92,7 +92,7 @@ static void update_cards(WifiRow *row,unsigned phase){
     }else if(!shown_op&&phase!=OFFLINE&&phase!=PAIRING){
         if(!can_start(f,p)){
             action=!(f&WLAN_ON)?"连接 Wi-Fi":p&NEED_TRUST?"去设置":"设置备份";
-            status=!(f&WLAN_ON)?"未连接网络":p&NEED_TRUST?"网络未授权":"未设置保存位置";
+            status=!(f&WLAN_ON)?"未连接网络":p&NEED_TRUST?"请设置备份网络":"未设置保存位置";
         }else if(paused_phase(phase))action="继续备份";
         else if(row->freq==0&&(phase==IDLE||phase==EMPTY||phase==PREVIOUS||phase==VERIFIED||phase==CONFIGURED||phase==CHECKED)){
             done=1;status="没有新文件";

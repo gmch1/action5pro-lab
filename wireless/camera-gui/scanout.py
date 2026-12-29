@@ -115,22 +115,23 @@ def capture_scanout(lib, plane):
             os.close(fd)
 
 
-def png_from_bgra(pixels, width, height):
-    """Rotate the physical rear buffer 90 degrees CCW for readable evidence."""
+def png_from_bgra(pixels, width, height, portrait=False):
+    """Capture the native portrait layout or the default landscape view."""
     if len(pixels) != width * height * 4:
         raise ValueError("Invalid packed pixel length")
     rows = []
-    for y in range(width):
+    out_w, out_h = (width, height) if portrait else (height, width)
+    for y in range(out_h):
         row = bytearray([0])
-        for x in range(height):
-            at = (x * width + width - 1 - y) * 4
+        for x in range(out_w):
+            at = (y * width + x if portrait else x * width + width - 1 - y) * 4
             b, g, r, a = pixels[at:at + 4]
             row.extend((r, g, b, a))
         rows.append(row)
 
     def chunk(kind, data):
         return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
-    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", height, width, 8, 6, 0, 0, 0))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", out_w, out_h, 8, 6, 0, 0, 0))
             + chunk(b"IDAT", zlib.compress(b"".join(rows))) + chunk(b"IEND", b""))
 
 
@@ -156,4 +157,4 @@ if __name__ == "__main__":
         if current and item["still_selected"]:
             data = zlib.decompress(base64.b64decode(item["pixels_zlib"]))
             if data.count(b"\x00") < len(data) * .995:
-                print(plane["plane_id"], base64.b64encode(png_from_bgra(data, 400, 712)).decode())
+                print(plane["plane_id"], base64.b64encode(png_from_bgra(data, 400, 712, "--portrait" in sys.argv)).decode())

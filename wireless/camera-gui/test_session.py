@@ -41,6 +41,11 @@ class SessionTests(unittest.TestCase):
             detach.assert_called_once()
             ctl.assert_not_called()
 
+    def test_portrait_dimensions(self):
+        for portrait, size in [(True, (2, 3)), (False, (3, 2))]:
+            data = scanout.png_from_bgra(bytes(24), 2, 3, portrait)
+            self.assertEqual((int.from_bytes(data[16:20], 'big'), int.from_bytes(data[20:24], 'big')), size)
+
     def test_short_frame_rejected(self):
         with self.assertRaises(ValueError):
             scanout.packed_pixels(b'',1600)

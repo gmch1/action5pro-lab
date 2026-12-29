@@ -95,7 +95,7 @@ static void show_config(unsigned f,int p,int ready){
         if(await_setup&&(p&TESTING)){
             make_text(panel,(AcRect){8,122,w-8,236},"正在测试连接",white);return;
         }
-        const char *msg=!online?"先连接 Wi-Fi":trust?"允许在此网络备份？":"选择设置方式";
+        const char *msg=!online?"先连接 Wi-Fi":trust?"设为备份网络？":"选择设置方式";
         const char *hint=!online?"连接 NAS 所在的网络":trust?networks.rows[0].name:"手机和相机连接同一网络";
         if(await_setup&&(p&TEST_DONE)){
             unsigned phase=ac_status.job&255;
@@ -111,7 +111,7 @@ static void show_config(unsigned f,int p,int ready){
         int y=portrait?300:218;
         make_text(panel,(AcRect){8,88,w-8,148},msg,white);
         caption((AcRect){8,146,w-8,207},hint,muted,0x12);
-        action_button(9,(AcRect){24,y,w-24,y+76},working()||(f&8)?"请稍候":!online?"连接 Wi-Fi":trust?"允许备份":"手机扫码设置",gold);
+        action_button(9,(AcRect){24,y,w-24,y+76},working()||(f&8)?"请稍候":!online?"连接 Wi-Fi":trust?"确认设置":"手机扫码设置",gold);
         if(online&&!trust&&!(p&WEB_ONLY))action_button(10,(AcRect){24,y+86,w-24,y+162},"在相机上设置",gray);
         return;
     }
