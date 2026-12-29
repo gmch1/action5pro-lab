@@ -4,10 +4,12 @@
 
 ## 无线备份与相机管理（实验版）
 
+支持通过已授权的 [USB ADB 安装工具](wireless/camera-backup/deploy/USB.md)或已有 SSH 维护通道交付同一份扩展包。更新前用 `--plan` 查看是否需要重启后屏。已在单台 AC204 通过 SSH 验证升级、兼容版本切换与菜单修复。USB 实线安装和冷启动尚待验收。
+
 | 使用场景 | 文档 |
 | --- | --- |
 | 安装或使用相机 | [首次安装前检查](wireless/camera-backup/deploy/FIRST_INSTALL.md) · [安装与升级](wireless/camera-backup/deploy/README.md) · [机身操作](wireless/camera-gui/MANAGEMENT.md) · [网页管理](wireless/camera-web/README.md) |
-| 菜单消失或升级异常 | [当前可用的排查与恢复](wireless/camera-backup/deploy/README.md#只读检查) · [自动恢复设计（待实现）](wireless/camera-backup/deploy/RECOVERY.md) |
+| 菜单消失或升级异常 | [当前可用的排查与恢复](wireless/camera-backup/deploy/README.md#只读检查) · [守护与版本恢复](wireless/camera-backup/deploy/RECOVERY.md) |
 | 理解源码 | [无线模块入口](wireless/README.md) · [整体架构](docs/08-project-roadmap.md) · [原厂 GUI 接入原理](wireless/camera-gui/ARCHITECTURE.md) · [增量备份](wireless/camera-backup/README.md) |
 | 了解测试覆盖 | [固件兼容性](wireless/device-evidence/COMPATIBILITY.md) · [实机结果和未验证项](wireless/device-evidence/README.md) |
 

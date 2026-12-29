@@ -2,11 +2,11 @@
 
 **当前实现使用插件代理和进程内回调 Hook。** DJI 的后屏程序本身会加载图片插件，项目借这个入口注册 Embedded Wizard（EW）界面回调，再接入设置列表和下拉分页。这里用到的符号、对象布局和回调槽均来自特定 AC204 构建的分析。仓库没有证据表明它们属于 DJI 对第三方承诺兼容的公开 SDK。
 
-[看界面](SCREENS.md) · [安装与故障处理](../camera-backup/deploy/README.md) · [实机验证](../device-evidence/README.md) · [待实施的恢复设计](../camera-backup/deploy/RECOVERY.md)
+[看界面](SCREENS.md) · [安装与故障处理](../camera-backup/deploy/README.md) · [实机验证](../device-evidence/README.md) · [守护与版本恢复](../camera-backup/deploy/RECOVERY.md)
 
 ## 系统架构
 
-图中两个进程分别由 systemd 管理。后屏插件在原厂 GUI 进程内运行。传输由相机后台直接完成，手机或电脑退出管理台不会切断相机到 NAS 的传输。
+图中后屏与后台分别由 systemd 管理，独立守护服务的启动流程见下文。后屏插件在原厂 GUI 进程内运行。传输由相机后台直接完成，手机或电脑退出管理台不会切断相机到 NAS 的传输。
 
 ```mermaid
 flowchart TB
@@ -73,42 +73,43 @@ sequenceDiagram
 
 [部署管理器](../camera-backup/deploy/manage.py)的 `stage()` 校验发布清单并准备运行目录。[session.py](session.py) 的 `check()` 核对机型、三个原厂文件的摘要、服务身份、电量、媒体占用和已有覆盖规则。`config()` 要求图片加载入口唯一且仍指向预期原厂库，只在配置副本里更换该入口。
 
-`start()` 先设 180 秒回退定时器，再通过 `BindReadOnlyPaths` 让新启动的后屏 GUI 在自己的挂载命名空间中读到副本。系统级临时规则撤销后，**当前进程仍持有私有挂载**。下一次单独重启 GUI 时，原厂配置会重新生效。开机启动后台、当前 GUI 已加载插件、菜单此刻正在显示，是三个独立状态。
+`start()` 先设 180 秒超时回退和 15 秒短救援，再通过 `BindReadOnlyPaths` 让新启动的后屏 GUI 在自己的挂载命名空间中读到副本。系统级临时规则撤销后，**当前进程仍持有私有挂载**。下一次单独重启 GUI 时，原厂配置会重新生效。开机启动后台、当前 GUI 已加载插件、菜单此刻正在显示，是三个独立状态。
 
 ### 正式版启动与回退
 
-下图描述当前后台独立启动的路径。安装器会直接调用 `panel()`，不需要等 9 秒。图中的 180 秒定时器只保护挂载初期，正式版成功保留后就会取消。
+下图描述开机启动路径。安装或修复时，管理器直接请求受保护的加载。单独重启后台不会强制重载健康的菜单。
 
 ```mermaid
 sequenceDiagram
     participant B as systemd
-    participant M as manage.py
-    participant S as session.py
-    participant G as 后屏 GUI
-    B->>M: stage 校验并准备运行文件
-    B->>B: 启动 camerad，安排一次延时任务
-    B->>M: 约 9 秒后尝试 panel
-    alt 已检测到运行目录映射
-        M-->>B: 直接返回，仍需独立核对版本
-    else 未加载且预检通过
-        M->>S: menu
-        S->>B: 先设 180 秒回退，再应用临时规则
-        B->>G: 重启并读取私有配置副本
-        G-->>S: 通过状态文件报告 PID 和回调
-        S->>B: 撤销临时规则并重新加载配置
-        M->>M: 复核 PID、回调进展和帧事件
+    participant M as 独立管理器
+    participant P as 菜单守护
+    participant S as 挂载与救援
+    participant G as 原厂后屏
+    B->>M: 开机启动块调用 boot
+    M->>M: 检查事务、确认版本和服务文件
+    M->>B: 启动后台，核对实际进程
+    M->>P: 启动独立守护
+    P->>P: 等待初始窗口，检查挂载、禁用与占用
+    alt 已有健康菜单
+        P->>P: 持续观察，不重启
+    else 需要加载且条件满足
+        P->>S: 获得维护租约并检查相机空闲
+        S->>B: 先设短救援和超时回退，再应用单次规则
+        B->>G: 使用私有配置启动一次
+        S->>B: 确认新进程挂载后撤规则并恢复重启策略
+        G-->>P: 提供进程身份、扫描计数和错误状态
         alt 健康检查通过
-            M->>S: keep，取消超时回退
-        else 加载或检查失败
-            M->>S: 尝试 rollback
-            S->>B: 无媒体占用时尝试恢复原厂 GUI
+            P->>S: 保留菜单并取消本代定时器
+        else 加载失败
+            S->>B: 确认安全后恢复原厂进程
         end
-    else 预检不通过
-        M-->>B: 结束本次尝试
+    else 相机忙或处于息屏
+        P->>P: 延后检查
     end
 ```
 
-如果定时器到期时发现媒体占用，脚本会退出，当前版本不会自动补做回退。若后台仍在而菜单已消失，遵循[按症状恢复](../camera-backup/deploy/README.md#按症状恢复)。新设计中的短时救援和长期守护尚未上线。
+临时规则生效时短暂使用 `Restart=no`，避免坏插件在原厂约 100 毫秒的重启间隔内反复载入。独立救援按启动 ID 和操作代号核对归属。处于拍摄或回放中时保留待办，不能仅凭计时器超时重启正在使用的后屏。详见[按症状恢复](../camera-backup/deploy/README.md#按症状恢复)。
 
 ## 2. 插件代理与线程
 
@@ -176,4 +177,4 @@ sequenceDiagram
 3. 先跑[本地控件测试](test_controls.c)，再在有独立恢复通道的空闲测试机上验证原厂预览、两个入口、邻近列表项、双向翻页、返回、横竖屏、退出与回退。再单独测拍摄共存和冷启动。
 4. 记录具体构建和验证边界。试验版支持合成触摸，真实后端可能执行对应命令。使用隔离测试数据，逐步确认当前页面，避免误切网络或启动真实任务。
 
-当前版本没有持续的菜单守护。独立救援、跨启动熔断和升级事务见[恢复设计](../camera-backup/deploy/RECOVERY.md)，均待实现。
+启动期重试、运行中观察和紧急恢复见[恢复机制](../camera-backup/deploy/RECOVERY.md)。原厂 GUI 独立重启后，守护会报告菜单缺失，确认空闲后可执行 `--repair`。

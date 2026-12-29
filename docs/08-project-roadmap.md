@@ -26,13 +26,10 @@
 - 后屏扩展只隐藏预览页的 FactoryMode 提示。工程模式、USB ADB、外部维护 SSH 与机身控制的 SSH 各有独立状态。
 - 已有单机安装升级、横竖屏模拟触摸、混合存储核验和 SMB 增量测试。详细数据及未验证项见[验证清单](../wireless/device-evidence/README.md)。
 
-## 下一步
+## 部署进度与下一步
 
-1. 验证能够独立识别拍摄、回放、休眠和交互的只读状态信号。
-2. 验证单次加载和独立救援，保证故障时可以回到原厂界面。
-3. 实现不依赖当前版本的升级恢复入口，验证断电、卸载中断和版本回滚。
-4. 完成故障验收后再开启自动重挂。现有版本只在服务启动后尝试一次。详见[恢复设计](../wireless/camera-backup/deploy/RECOVERY.md)。
-
-安装工具将优先复用设备端恢复与校验逻辑，评估 USB ADB 安装和仅更新后台时保留 GUI 进程。具体取舍见 [Action Control 部署审查](../wireless/camera-backup/deploy/ACTION_CONTROL_REVIEW.md)。
+- [统一安装工具](../wireless/camera-backup/deploy/README.md)已支持 USB ADB、SSH 和离线 ZIP。安装、升级、修复及卸载在机身执行。相同且健康的版本可直接跳过上传，协议兼容时仅更新后台。
+- [恢复管理器](../wireless/camera-backup/deploy/RECOVERY.md)独立于当前版本。已实现启动期守护、临时挂载救援、维护租约、禁用标记及升级事务。未永久修改原厂显示插件配置。设计取舍见 [Action Control 对照审查](../wireless/camera-backup/deploy/ACTION_CONTROL_REVIEW.md)。
+- 下一步验证实际 USB 安装、冷启动、媒体忙时延后、卸载与断电场景。运行时菜单消失会报告，需要确认空闲后通过 `--repair` 恢复。可靠识别原厂回放和交互状态之前，不自动强制重挂。
 
 充电转码仍处于规划阶段。需要先验证编码器、功耗、温控、内存和原片保护。目前没有可启用的转码服务。

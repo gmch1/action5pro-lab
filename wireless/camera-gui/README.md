@@ -21,6 +21,8 @@ python3 -B -m unittest discover -s camera-gui -v
 
 输出在 `artifacts/gui/`。正式部署只用 `menu.so`。`trial.so` 包含从私有目录读取合成触摸事件的代码。连接真实后台时，合成操作也可能切换网络或发起备份。
 
+Linux 开发机可单独运行 `(cd camera-gui && AC204_SYSTEMD_TEST=1 python3 -B -m unittest test_mount_systemd)`。需要非 root 用户、用户级 systemd 和可用挂载命名空间。测试仅创建临时模拟服务，不会连接相机。
+
 ## 开发者临时启用
 
 仅适用于没有安装持久服务的独立实验。普通安装见[部署手册](../camera-backup/deploy/README.md)。以下流程要求已有可信的 root SSH 通道，使用单独启动的临时后台。普通临时后台仍使用 `/data/ac204-nas` 保存状态，不能视为隔离测试环境。
@@ -36,7 +38,7 @@ python3 camera-backup/start-worker.py --camera "$cam"
 ssh "$cam" 'cd /run/ac204-nas-ui && python3 -I -B session.py menu'
 ```
 
-会话脚本先设独立的 180 秒回退定时器，用临时 systemd 配置让后屏 GUI 单独读取插件列表副本。成功加载后立即撤销服务配置。未保留时定时器将尝试重启原 GUI，发现媒体文件打开则延后到下次人工恢复或正常重启。只在确认预览、界面、返回路径和显示均正常后选择保留。
+会话脚本先设独立的 15 秒短救援和 180 秒回退定时器，用临时 systemd 配置让后屏 GUI 单独读取插件列表副本。成功加载后立即撤销服务配置。未保留时定时器将尝试重启原 GUI，发现媒体占用则延后处理。只在确认预览、界面、返回路径和显示均正常后选择保留。
 
 ```sh
 ssh "$cam" 'python3 -I -B /run/ac204-nas-ui/session.py keep'

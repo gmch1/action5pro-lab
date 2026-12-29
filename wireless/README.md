@@ -4,14 +4,14 @@
 
 | 你要做什么 | 从这里开始 |
 | --- | --- |
-| 首次安装、升级、移除 | [首次安装前检查](camera-backup/deploy/FIRST_INSTALL.md) · [部署手册](camera-backup/deploy/README.md) |
+| 首次安装、升级、移除 | [USB 安装工具](camera-backup/deploy/USB.md) · [首次安装前检查](camera-backup/deploy/FIRST_INSTALL.md) · [部署手册](camera-backup/deploy/README.md) |
 | 连接 Wi-Fi、设置备份、查找 NAS 文件 | [机身使用指南](camera-gui/MANAGEMENT.md) · [页面截图](camera-gui/SCREENS.md) |
 | 管理保存的网络或开启 SSH | [Wi-Fi 与 SSH](camera-gui/WIFI.md) · [可选临时密码组件](camera-backup/ssh/README.md) |
 | 通过手机或电脑设置、选片和核验 | [网页管理台](camera-web/README.md) · [电脑截图](camera-web/screens/desktop.png) · [手机截图](camera-web/screens/phone.png) |
 | 相机能开机，但菜单消失 | [先检查后台和 GUI](camera-backup/deploy/README.md#只读检查) |
 | 了解原厂页面接入与适配边界 | [插件与回调 Hook](camera-gui/ARCHITECTURE.md) · [构建与测试](camera-gui/README.md) |
 | 了解增量记录、校验与自动任务 | [相机后台](camera-backup/README.md) · [只读观测](device-probe/README.md) |
-| 判断哪些功能实测过 | [验证清单](device-evidence/README.md) · [待实现的恢复设计](camera-backup/deploy/RECOVERY.md) |
+| 判断哪些功能实测过 | [验证清单](device-evidence/README.md) · [守护与版本恢复](camera-backup/deploy/RECOVERY.md) |
 
 ## 开始前
 
