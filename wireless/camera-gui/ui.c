@@ -52,6 +52,10 @@ static struct {
     void (*item_number)(void *,int32_t);
     void (*item_press)(void *,AcSlot);
     void (*item_disabled_press)(void *,AcSlot);
+    void *wifi_icon,*bitmap_class;
+    void (*scroll_outline)(void *,AcPoint);
+    void (*dots)(void *,int32_t);
+    void (*invalidate)(void *,int32_t,int32_t);
     void (*list_count)(void *,int32_t);
     void (*list_refresh)(void *,void *);
     void (*list_scroll)(void *,int32_t);
@@ -137,6 +141,11 @@ int ac_ui_prepare(void) {
     RESOLVE(item_number,"WidgetsListItem_OnSetItemNumber");
     RESOLVE(item_press,"WidgetsListItem_OnSetOnPressSlot");
     RESOLVE(item_disabled_press,"WidgetsListItem_OnSetOnPressDisableSlot");
+    RESOLVE(bitmap_class,"__vmt_ResourcesBitmap");
+    RESOLVE(wifi_icon,"BitmapsIc_SystemSet_Wifi");
+    RESOLVE(scroll_outline,"CoreOutline_OnSetScrollOffset");
+    RESOLVE(dots,"CameraCtrlDotStyleScrollBar_OnSetTotalPage");
+    RESOLVE(invalidate,"WidgetsVerticalList_InvalidateItems");
     RESOLVE(list_count,"WidgetsVerticalList_OnSetNoOfItems");
     RESOLVE(list_refresh,"WidgetsVerticalList_RefreshLayout");
     RESOLVE(list_scroll,"WidgetsVerticalList_OnSetScrollOffset");
@@ -340,9 +349,49 @@ static void show_panel(void) {
     atomic_store(&ac_status.panel_visible,1);
 }
 
+// On this AC204 firmware the wireless microphone is row 2 in both lists.
+enum { NETWORK_ROW=3 };
+static void settings_entry(void *self,void *sender){
+    (void)sender;
+    if(self==settings&&!panel){open_pending=3;ac_status.entries++;}
+}
+static void menu_load(void *self,void *sender){
+    int i=int_at(self,SETTINGS_INDEX);
+    if(i!=NETWORK_ROW){
+        // The native loader reads this index synchronously to bind the original
+        // callbacks. Restore the list's own index before returning to EW.
+        int original=i-(i>NETWORK_ROW);
+        memcpy((char *)self+SETTINGS_INDEX,&original,sizeof original);
+        ew.native_load(self,sender);
+        memcpy((char *)self+SETTINGS_INDEX,&i,sizeof i);
+        return;
+    }
+    void *item=ew.cast(pointer_at(self,SETTINGS_ITEM),ew.item_class);
+    if(!item)return;
+    configure_item(item,"Wi-Fi / NAS",self,settings_entry);
+    ew.item_icon(item,ew.load_resource(ew.wifi_icon,ew.bitmap_class));ew.item_options(item,0x13);
+    ew.item_count(item,1);ew.item_number(item,0);ew.embedded(item,1);
+    AcSlot refresh={(char *)self+SETTINGS_LIST,ew.list_refresh};
+    memcpy((char *)item+ITEM_REFRESH_SLOT,&refresh,sizeof refresh);
+    AcRect r=bounds_of(item),page=bounds_of(self);
+    r.x2=r.x1+page.x2-page.x1-32;
+    ew.bounds(item,r);
+    ac_status.menu_loads++;
+}
 static void detach_menu(void) {
     if(!settings)return;
     hide_panel();
+    AcSlot slot;memcpy(&slot,(char *)settings+SETTINGS_LOAD_SLOT,sizeof slot);
+    if(slot.object==settings && slot.method==menu_load){
+        slot.method=ew.native_load;
+        memcpy((char *)settings+SETTINGS_LOAD_SLOT,&slot,sizeof slot);
+        int count=int_at(settings,SETTINGS_NATIVE_COUNT);
+        void *list=(char *)settings+SETTINGS_LIST;
+        if(count==29||count==32){
+            ew.list_count(list,count);
+            ew.invalidate(list,NETWORK_ROW,count-1);
+        }
+    }
     ew.unlock(settings);settings=NULL;
     atomic_store(&ac_status.menu_attached,0);
 }
@@ -360,7 +409,18 @@ static void inspect_menu(void *page,void *control) {
     int count=int_at(page,SETTINGS_NATIVE_COUNT);
     /* Init briefly uses six rows before its queued onDebugMode signal runs. */
     if(count!=29 && count!=32)return;
-    if(!settings){ew.lock(page);settings=page;}
+    if(!settings){
+        AcSlot slot;memcpy(&slot,(char *)page+SETTINGS_LOAD_SLOT,sizeof slot);
+        if(slot.object!=page||slot.method!=ew.native_load)return;
+        ew.lock(page);settings=page;
+        slot.method=menu_load;
+        memcpy((char *)page+SETTINGS_LOAD_SLOT,&slot,sizeof slot);
+    }
+    void *list=(char *)page+SETTINGS_LIST;
+    if(int_at(list,LIST_COUNT)!=count+1){
+        ew.list_count(list,count+1);
+        ew.invalidate(list,NETWORK_ROW,count);
+    }
     atomic_store(&ac_status.native_items,count);
     atomic_store(&ac_status.menu_attached,1);
 }
@@ -500,4 +560,5 @@ void ac_ui_tick(void *context,int32_t *changed) {
     if(close_pending) {hide_panel();close_pending=0;if(changed)*changed=1;}
     if(open_pending) {show_panel();pending_parent=NULL;open_pending=0;if(changed)*changed=1;}
     refresh(changed);
+    if(shade&&screen==HUB&&!pair_view){hide_panel();if(changed)*changed=1;}
 }
