@@ -11,10 +11,9 @@
 ```sh
 python3 -m venv artifacts/gui/env
 artifacts/gui/env/bin/python -m pip install ziglang==0.14.1
-sh camera-gui/build.sh
+sh build-release.sh
 gcc -std=c11 -Wall -Wextra -Werror -pthread camera-gui/test_controls.c camera-gui/wifi.c -ldl -o artifacts/gui/test-controls
 artifacts/gui/test-controls
-(cd camera-backup && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w' -o ../artifacts/gui/camerad ./cmd/camerad)
 python3 -B -m unittest discover -s camera-backup -v
 python3 -B -m unittest discover -s camera-gui -v
 ```

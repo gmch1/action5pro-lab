@@ -22,13 +22,10 @@
 从源码构建时，在开发机的 `wireless/` 目录执行。需要 Go 1.22 或兼容版本、nm、AArch64 Linux GCC 或 [Zig 环境](../../camera-gui/README.md#构建与测试)。仅在修改了网页后先执行 `(cd camera-web && npm ci && npm run build)`。
 
 ```sh
-set -e
-sh camera-gui/build.sh
-(cd camera-backup && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w' -o ../artifacts/gui/camerad ./cmd/camerad)
-python3 -I -B camera-backup/deploy/push.py --bundle artifacts/Action5Pro-Lab.zip
+sh build-release.sh artifacts/Action5Pro-Lab.zip
 ```
 
-指定全新目录名可生成解压版。安装包仅含正式菜单、后台、部署工具、辅助脚本和许可等清单文件。校验和用于核对内容，不能证明发布者身份。未包含试验插件、设备配置、密钥或 SSH 服务器。不要用未经核实的第三方发布包。
+省略输出路径只构建程序，指定全新目录名可生成解压版。当前构建关闭 Go 的 Git 自动标记并剥离插件调试路径。请使用一致的编译器版本和依赖。安装包仅含正式菜单、后台、部署工具、辅助脚本和许可等清单文件。校验和用于核对内容，不能证明发布者身份。未包含试验插件、设备配置、密钥或 SSH 服务器。不要用未经核实的第三方发布包。
 
 从源码直接操作时，USB 使用 `sh camera-backup/deploy/install.sh --doctor`。SSH 示例假设当前终端已设置地址和端口。
 
