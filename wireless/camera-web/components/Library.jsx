@@ -229,24 +229,23 @@ export function Library() {
         </summary>
         <p>
           {t(
-            "检查所有日期的视频、照片、预览和录音，不上传也不删除。要检查 SD 卡，请选「相机和 SD 卡」。",
-            "Compare all supported media and dates without writing or deleting. Choose Camera + SD to include the card.",
+            "检查所有日期的素材，不上传也不删除。",
+            "Check all supported files without changing them.",
           )}
         </p>
         <div className="row">
           <button
             id="auditall"
             disabled={blocked}
-            onClick={() => task("auditall")}
+            onClick={() =>
+              task(
+                live.Storage?.some((m) => m.Name === "SD")
+                  ? "auditcard"
+                  : "auditall",
+              )
+            }
           >
-            {t("只查相机", "Camera only")}
-          </button>
-          <button
-            id="auditcard"
-            disabled={blocked}
-            onClick={() => task("auditcard")}
-          >
-            {t("相机和 SD 卡", "Camera + SD")}
+            {t("开始检查", "Start check")}
           </button>
         </div>
         {report?.length > 0 && (

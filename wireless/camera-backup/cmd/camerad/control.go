@@ -196,7 +196,7 @@ func (c *controller) begin(parent context.Context, trigger string, seconds int, 
 	switch trigger {
 	case "newmedia":
 		keys = c.segmentBatch()
-		if c.cfg.Dashcam && c.cfg.MirrorSSID == "" && len(keys) == 0 {
+		if c.cfg.MirrorSSID == "" && len(keys) == 0 {
 			return false
 		}
 	case "selected":
@@ -329,6 +329,7 @@ func (c *controller) begin(parent context.Context, trigger string, seconds int, 
 				} else {
 					if cfg.Revision != c.cfg.Revision {
 						c.index = nil
+						c.groups = nil
 						c.catalog = nil
 						c.issues = nil
 						c.dash = c.probe

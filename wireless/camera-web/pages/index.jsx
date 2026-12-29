@@ -127,8 +127,8 @@ export default function Console() {
         throw Error(
           r.status === 429
             ? t(
-                "配对码已用过或失效，请在相机上重新打开设置。",
-                "Open Settings on the camera for a new code.",
+                "配对码已用过或失效，请在相机上重新打开「扫码管理」。",
+                "Open pairing on the camera for a new code.",
               )
             : t(
                 "配对码不对，请核对相机后屏。",
@@ -291,8 +291,8 @@ export default function Console() {
       if (n <= 0)
         return close(
           t(
-            "配对已到期。请在相机上重新打开「设置」。",
-            "Pairing expired. Open Settings on the camera again.",
+            "配对已到期。请在相机上重新打开「扫码管理」。",
+            "Pairing expired. Open pairing on the camera again.",
           ),
         );
       if (fetching || pending.current || document.hidden) return;
@@ -397,8 +397,8 @@ export default function Console() {
             >
               <p>
                 {t(
-                  "在相机上打开「NAS 无线备份 → 设置」，输入后屏上的 8 位配对码。",
-                  "Open Wireless backup → Settings on the camera. Enter the 8-digit code shown on its screen.",
+                  "在相机上打开「Wi-Fi / NAS → 扫码管理」，输入后屏上的 8 位配对码。",
+                  "Open Wi-Fi / NAS → Pair on the camera. Enter the 8-digit code shown on its screen.",
                 )}
               </p>
               <input

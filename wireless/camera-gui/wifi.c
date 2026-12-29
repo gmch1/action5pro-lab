@@ -71,6 +71,7 @@ void wifi_poll(void){
     pthread_mutex_lock(&gate);
     if(!wifi_visible && !pending[0]){pthread_mutex_unlock(&gate);return;}
     if(pending[0])strcpy(cmd,pending);
+    else if(wifi_visible==4)strcpy(cmd,"tools home\n");
     else if(wifi_visible==3)strcpy(cmd,"ssh status\n");
     else if(wifi_visible==2)snprintf(cmd,sizeof cmd,"tools status %d\n",media_page);
     else strcpy(cmd,"wifi status\n");

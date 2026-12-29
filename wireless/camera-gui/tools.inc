@@ -26,11 +26,13 @@ static void show_tools(void){
         return;
     }
     if(screen==FILES){
-        heading("备份素材");
+        if(ready&&media_page>0&&media_page*3>=atoi(networks.ip))media_page=last_media=0;
+        heading("选择素材");
         for(int i=0;i<3&&ready&&6+2*i<networks.count;i++){
             WifiRow r=networks.rows[5+2*i];
             if(r.flags>3||r.db!=media_page)break;
             int y=74+84*i;
+            make_hit((AcRect){10,y,531,y+72},wifi_keys[2+i]);
             if(!r.freq)strcpy(line,"< 1 MB");else snprintf(line,sizeof line,"%d MB",r.freq);
             if(strlen(r.name)>22){
                 char head[24]={0};
@@ -40,12 +42,12 @@ static void show_tools(void){
                 make_text(panel,(AcRect){10,y,380,y+36},head,0xffbbbbbb);
                 make_text(panel,(AcRect){10,y+36,380,y+72},tail_name(r.name+n,22),white);
             }else make_text(panel,(AcRect){10,y,380,y+72},r.name,white);
-            make_text(panel,(AcRect){380,y,530,y+72},line,0xffbbbbbb);
+            make_text(panel,(AcRect){380,y,530,y+36},line,0xffbbbbbb);
+            make_text(panel,(AcRect){380,y+36,530,y+72},r.flags==1?"已核验":r.flags==3?"不同":"待备份",r.flags==1?0xff87dc72:gold);
             AcRect cell={532,y,696,y+72};
-            int confirm_file=tool_prompt==2+i;
+            int confirm_file=tool_prompt==2+i&&!strcmp(selected_id,networks.rows[6+2*i].name);
             make_hit(cell,wifi_keys[2+i]);box(cell,confirm_file?gold:gray);
-            make_text(panel,cell,confirm_file?"确认上传":r.flags==1?"已核验":r.flags==3?"不同":"备份",
-                confirm_file?dark:r.flags==1?0xff87dc72:r.flags>=2?0xff77aaff:white);
+            make_text(panel,cell,confirm_file?"确认备份":"备份",confirm_file?dark:white);
         }
         button(6,(AcRect){14,334,200,392},"上一页",gray);
         button(7,(AcRect){512,334,698,392},"下一页",gray);
@@ -97,6 +99,7 @@ static void tool_input(int n){
         }
         if(n==6&&media_page>0)media_page--;
         if(n==7&&(media_page+1)*3<atoi(networks.ip))media_page++;
+        last_media=media_page;
         tool_prompt=-1;return;
     }
     if(n==1||n==4||n==7){leave_tools();ac_status.operation=n==1?4:n==4?9:6;return;}
@@ -107,6 +110,6 @@ static void tool_input(int n){
         for(int i=5;i<networks.count;i++)if(networks.rows[i].flags==10&&!fields[0][0])strcpy(fields[0],networks.rows[i].name);
         screen=FORM;
     }
-    if(n==3){screen=FILES;media_page=0;}
+    if(n==3){screen=FILES;media_page=last_media;}
     if(n==5||n==6)tools_request(n==5?"speed":"discover","",NULL);
 }

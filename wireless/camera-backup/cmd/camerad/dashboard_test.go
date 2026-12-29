@@ -186,7 +186,9 @@ func TestLongHistorySurvivesRestart(t *testing.T) {
 
 func TestSegmentBatchScope(t *testing.T) {
 	c := controller{cfg: profile{Settings: sample()}, dash: dashboard{Scanned: true}}
-	c.cfg.Dashcam = true
+	if !options(c.cfg.Settings).Dashcam {
+		t.Fatal("segment handling must not require a user switch")
+	}
 	for i := 0; i < 600; i++ {
 		state := "pending"
 		if i%3 == 0 {

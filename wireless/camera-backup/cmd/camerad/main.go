@@ -30,7 +30,8 @@ type progress struct {
 }
 type task func(context.Context, func(archive.Progress)) error
 type controller struct {
-	ssh supportSSH
+	groups []clipGroup // lazy index for the rear-screen file picker
+	ssh    supportSSH
 	// These are ephemeral handles, scoped to the paired UI. Never persist them.
 	controlKey, clipOwner, clipID, reportID, settingsKey string
 	clipStop                                             context.CancelFunc
@@ -161,7 +162,7 @@ func backup(ctx context.Context, cfg profile, dir string, lab bool, trigger stri
 		cfg.Days = 0
 		cfg.Photos = true
 		cfg.Sidecars = true
-		cfg.SD = trigger == "auditcard"
+
 	}
 	s := cfg.Settings
 	check := trigger == "check" || trigger == "configure"
@@ -176,6 +177,9 @@ func backup(ctx context.Context, cfg profile, dir string, lab bool, trigger stri
 	if !check && trigger != "discard" {
 		var e error
 		media, same, e = sources(ctx, s, lab)
+		if trigger == "auditcard" && len(media) < 2 {
+			return errStorage
+		}
 		if e != nil {
 			return e
 		}

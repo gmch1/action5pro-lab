@@ -20,7 +20,7 @@ static void put(void *obj,const char *s,uint32_t tint){
 static void history_slot(void *self,void *sender){
     (void)sender;
     if(self!=panel||pair_view||ac_status.operation)return;
-    if(in_history){in_history=0;history_changed=1;return;}
+    if(in_history){history_index=0;history_changed=1;return;}
     unsigned phase=ac_status.job&255;
     if(transferring(phase)){confirm=NO_CONFIRM;ac_status.operation=7;return;}
     if(running(phase)||in_history)return;
@@ -47,7 +47,7 @@ static void render_dashboard(int phase,int op,unsigned index,unsigned count,int 
     if(in_history){
         if(history_index>=metrics.count)history_index=metrics.count?metrics.count-1:0;
         snprintf(title,sizeof title,"记录  %d / %d",metrics.count?history_index+1:0,metrics.count);
-        left="返回";middle="上一页";action="下一页";label="暂无备份记录";
+        left="第一页";middle="上一页";action="下一页";label="暂无备份记录";
         labels[0]="已核验";labels[1]="新上传";labels[2]="已存在";
         if(metrics.count){
             HistoryRow h=metrics.rows[history_index];
@@ -113,8 +113,15 @@ static void render_dashboard(int phase,int op,unsigned index,unsigned count,int 
         put(captions[i],labels[i],muted);
         put(values[i],text[i][0]?text[i]:"--",i==0&&!in_history?gold:light);
     }
-    put(settings_label,in_history?"":"设置",running(phase)?muted:gold);
+    put(settings_label,in_history||running(phase)?"":"扫码管理",gold);
+    put(tools_label,in_history||running(phase)?"":"管理",gold);
     put(title_view,title,light);
+    if(portrait&&in_history&&metrics.count){
+        HistoryRow row=metrics.rows[history_index];snprintf(message,sizeof message,"%s   %s",row.date,!strcmp(row.phase,"verified")?"已核验":"未完成");label=message;
+    }else if(portrait&&strlen(label)>38){
+        if(phase==VERIFIED||phase==PREVIOUS)label="上次已核验";
+        else if(confirm)label="原片保留";
+    }
     put(note,label,color);
     put(history_label,left,running(phase)&&!(phase>=SCAN&&phase<=RECHECK)?0xff808080:light);
     put(check_label,middle,(running(phase)&&!(phase>=SCAN&&phase<=RECHECK))||op?0xff888888:light);
@@ -125,6 +132,6 @@ static void render_dashboard(int phase,int op,unsigned index,unsigned count,int 
     if(confirm==CONFIRM_DISCARD)put(check_label,middle,0xff77aaff);
     put(action_label,action,bg==gray?0xff77aaff:0xff101010);
     ew.rectangle_color(action_bg,bg);
-    ew.bounds(bar,(AcRect){24,255,24+664*progress/100,263});
+    ew.bounds(bar,portrait?(AcRect){14,466,14+372*progress/100,474}:(AcRect){24,255,24+664*progress/100,263});
     ew.rectangle_color(bar,phase==VERIFIED?success:gold);
 }

@@ -16,6 +16,14 @@ func (c *controller) toolsCommand(ctx context.Context, line string) string {
 	if len(args) < 2 || c.lab {
 		return "W1 nas - invalid\n.\n"
 	}
+	switch args[1] {
+	case "home", "auto-on", "auto-off":
+		return c.hub(ctx, args[1])
+	}
+	if c.groups == nil {
+		c.groups = groupMedia(c.catalog)
+	}
+	groups := c.groups
 	state := "idle"
 	switch args[1] {
 	case "setup":
@@ -60,7 +68,14 @@ func (c *controller) toolsCommand(ctx context.Context, line string) string {
 			state = "invalid"
 			break
 		}
-		if _, ok := c.perform(ctx, request{Action: "selected", Keys: []string{args[2]}}); !ok {
+		var keys []string
+		for _, g := range groups {
+			if g.ID == args[2] {
+				keys = g.Keys
+				break
+			}
+		}
+		if _, ok := c.perform(ctx, request{Action: "selected", Keys: keys}); !ok {
 			state = "busy"
 		} else {
 			state = "accepted"
@@ -77,7 +92,7 @@ func (c *controller) toolsCommand(ctx context.Context, line string) string {
 		state = "idle"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "W1 nas %d %s\n", len(c.catalog), state)
+	fmt.Fprintf(&b, "W1 nas %d %s\n", len(groups), state)
 	row := func(s string, x, y, z int) {
 		if s == "" {
 			s = "-"
@@ -95,12 +110,12 @@ func (c *controller) toolsCommand(ctx context.Context, line string) string {
 	page := 0
 	if len(args) == 3 && args[1] == "status" {
 		page, _ = strconv.Atoi(args[2])
-		page = max(0, min(page, len(c.catalog)/3))
+		page = max(0, min(page, (len(groups)-1)/3))
 	}
-	for i := page * 3; i < min(page*3+3, len(c.catalog)); i++ {
-		r := c.catalog[i]
-		row(filepath.Base(r.Name), int(r.Size/1000000), page, map[string]int{"verified": 1, "missing": 2, "mismatch": 3}[r.State])
-		row(r.ID, 0, 0, 0)
+	for i := page * 3; i < min(page*3+3, len(groups)); i++ {
+		r := groups[i]
+		row(filepath.Base(r.Name), int(r.Size/1000000), page, r.State)
+		row(r.ID, len(r.Keys), 0, 0)
 	}
 	if c.report.Message == "discover" {
 		for _, v := range c.report.Names[:min(len(c.report.Names), 8)] {

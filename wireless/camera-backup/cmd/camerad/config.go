@@ -26,7 +26,7 @@ const runtimeDir = "/run/ac204-nas-ui"
 const persistent = "/data/ac204-nas"
 
 type Settings struct {
-	Dashcam                                                                     bool
+	Dashcam                                                                     bool `json:"Dashcam,omitempty"` // accepted only for older settings files
 	Address, Gateway, DNS                                                       string
 	Protocol, Pin                                                               string
 	Port                                                                        int
@@ -41,7 +41,8 @@ type Settings struct {
 	DateFolder                                                                  string
 	Host, Share, Path, User, Password                                           string
 	SSID, WiFiKey                                                               string
-	SD, Photos, Sidecars, KeepBoth                                              bool
+	SD                                                                          bool `json:"SD,omitempty"` // legacy field; allocation follows mounted media
+	Photos, Sidecars, KeepBoth                                                  bool
 	Switch, Charging, Shutdown, Resume                                          bool
 }
 
@@ -215,7 +216,13 @@ func getID(ctx context.Context, device, sysRoot string) (string, error) {
 }
 
 func sources(ctx context.Context, s Settings, lab bool) ([]archive.Source, func() bool, error) {
-	mounts := func() ([]volume, error) { return volumes(read("/proc/self/mountinfo"), s.SD && !lab) }
+	mounts := func() ([]volume, error) {
+		raw := read("/proc/self/mountinfo")
+		if lab {
+			return volumes(raw, false)
+		}
+		return storageMounts(raw)
+	}
 	baseline, e := mounts()
 	if e != nil {
 		return nil, nil, e

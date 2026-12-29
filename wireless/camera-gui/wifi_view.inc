@@ -1,5 +1,5 @@
 // Included by ui.c to keep all EW access on the registered UI thread.
-enum {LIST,DETAIL,KEYS,TOOLS,FORM,FILES,SSH_VIEW};
+enum {LIST,DETAIL,KEYS,TOOLS,FORM,FILES,SSH_VIEW,HUB,BACKUP,SCOPE};
 static int editor=-1,tool_prompt=-1;
 static char fields[5][64];
 static void reset_fields(void){
@@ -188,9 +188,12 @@ static void show_keys(void){
     button(19,(AcRect){498,336,702,394},symbols?"ABC":"#+=",gray);
 }
 
+static void leave_tools(void);
+#include "hub.inc"
 #include "tools.inc"
+#include "portrait.inc"
 static void show_ssh(void){
-    heading("SSH");
+    if(portrait)portrait_header("SSH");else heading("SSH");
     int ready=!strcmp(networks.mode,"ssh")&&networks.count==1;
     int enabled=ready&&!strcmp(networks.state,"on");
     char line[96];
@@ -201,25 +204,29 @@ static void show_ssh(void){
     else if(!strcmp(networks.state,"busy"))state="相机正在使用，请稍后重试";
     else if(!strcmp(networks.state,"failed"))state="开启失败，请重试";
     else if(!strcmp(networks.state,"occupied"))state="2222 已在使用";
-    make_text(panel,(AcRect){12,78,700,133},state,enabled?0xff87dc72:white);
-    box((AcRect){28,143,684,208},gray);
+    make_text(panel,portrait?(AcRect){10,140,390,211}:(AcRect){12,78,700,133},state,enabled?0xff87dc72:white);
+    box(portrait?(AcRect){12,237,388,331}:(AcRect){28,143,684,208},gray);
     if(ready&&strcmp(networks.ip,"-"))snprintf(line,sizeof line,"ssh -p %d root@%s",networks.rows[0].freq,networks.ip);
     else strcpy(line,"Wi-Fi  --");
-    make_text(panel,(AcRect){28,143,684,208},line,white);
+    make_text(panel,portrait?(AcRect){12,237,388,331}:(AcRect){28,143,684,208},line,white);
     if(enabled)snprintf(line,sizeof line,"剩余 %d 分钟    关闭后 Wi-Fi 保持连接",networks.rows[0].db);
     else strcpy(line,"开启 30 分钟    仅限已设置的设备");
-    make_text(panel,(AcRect){12,222,700,276},line,0xffcecece);
+    if(portrait)snprintf(line,sizeof line,"%s %d 分钟",enabled?"剩余":"开启",enabled?networks.rows[0].db:30);
+    make_text(panel,portrait?(AcRect){10,358,390,456}:(AcRect){12,222,700,276},line,0xffcecece);
     const char *title=enabled?(prompt==10?"确认关闭":"关闭 SSH"):(prompt==11?"确认开启":"开启 SSH");
-    button(9,(AcRect){134,293,578,377},!ready||working()?"请稍候":title,ready&&!working()?gold:gray);
+    button(9,portrait?(AcRect){12,552,388,652}:(AcRect){134,293,578,377},!ready||working()?"请稍候":title,ready&&!working()?gold:gray);
 }
 static void paint_wifi(void){
     if(wifi_group)ew.remove(panel,wifi_group);
     mask_label=NULL;
     void *base=panel;
     wifi_group=ew.new_object(ew.group_class,NULL);
-    panel=wifi_group;ew.bounds(panel,(AcRect){0,0,712,400});
-    box((AcRect){0,0,712,400},dark);
-    if(screen==LIST)show_list();
+    panel=wifi_group;
+    AcRect bounds=portrait?(AcRect){0,0,400,712}:(AcRect){0,0,712,400};
+    ew.bounds(panel,bounds);box(bounds,dark);
+    if(wifi_visible==4)show_hub();
+    else if(portrait&&screen!=SSH_VIEW)portrait_wifi();
+    else if(screen==LIST)show_list();
     else if(screen==DETAIL)show_details();
     else if(screen==SSH_VIEW)show_ssh();
     else if(screen==KEYS)show_keys();else show_tools();
@@ -228,6 +235,9 @@ static void paint_wifi(void){
 }
 static void wifi_input(int n){
     wifi_dirty=1;
+    if(wifi_visible==4){hub_input(n);return;}
+    if(n==0&&((screen==LIST&&from_hub)||(screen==SSH_VIEW&&quick_ssh))){enter_hub();return;}
+    if(n==0&&((screen==FILES&&quick_files)||(screen==TOOLS&&from_hub&&back_page==SCOPE))){enter_hub();screen=SCOPE;return;}
     if(screen==SSH_VIEW){
         if(n==0){screen=LIST;wifi_visible=1;prompt=0;memset(&networks,0,sizeof networks);return;}
         if(n!=9||strcmp(networks.mode,"ssh")||working())return;
@@ -290,16 +300,20 @@ static void wifi_tick(int32_t *changed){
     if(choice>=0){int n=choice;choice=-1;wifi_input(n);}
     if(!wifi_visible){if(changed)*changed=1;return;}
     if(tool_prompt>=0&&ew.ticks()-prompt_start>=8000){tool_prompt=-1;wifi_dirty=1;}
+    if(wifi_visible==4&&running(ac_status.job&255)){back_page=screen;leave_tools();*changed=1;return;}
     if(wifi_visible==2&&(!strcmp(networks.state,"accepted")||running(ac_status.job&255))){leave_tools();*changed=1;return;}
     if(prompt&&ew.ticks()-prompt_start>8000){prompt=0;wifi_dirty=1;}
     static uint32_t last;
     if(!wifi_dirty && ew.ticks()-last<120)return;
     last=ew.ticks();
     WifiList next;
-    if(wifi_snapshot(&next) && (screen==SSH_VIEW || strcmp(next.mode,"ssh")) && memcmp(&next,&networks,sizeof next)){
+    if(wifi_snapshot(&next) &&
+       (!strcmp(next.state,"offline")||
+        (wifi_visible==4?!strcmp(next.mode,"hub"):wifi_visible==3?!strcmp(next.mode,"ssh"):wifi_visible==2?!strcmp(next.mode,"nas"):strcmp(next.mode,"nas")&&strcmp(next.mode,"ssh")&&strcmp(next.mode,"hub"))) &&
+       memcmp(&next,&networks,sizeof next)){
         // Keep hit targets alive while the RSSI fluctuates.
         for(int i=0;i<next.count && i<networks.count;i++)
-            if(screen!=SSH_VIEW && !strcmp(next.rows[i].name,networks.rows[i].name) &&
+            if(wifi_visible==1 && !strcmp(next.rows[i].name,networks.rows[i].name) &&
                next.rows[i].db-networks.rows[i].db<3 && networks.rows[i].db-next.rows[i].db<3)
                 next.rows[i].db=networks.rows[i].db;
         if(!wifi_dirty && !memcmp(&next,&networks,sizeof next))return;
@@ -317,4 +331,10 @@ static void tools_slot(void *self,void *sender){
     if(self!=panel||in_history||wifi_visible||pair_view||running(ac_status.job&255)||ac_status.operation)return;
     wifi_reset();screen=TOOLS;wifi_visible=2;confirm=0;
     paint_wifi();
+}
+
+static void hub_reset(void){from_hub=quick_ssh=quick_files=return_hub=0;back_page=HUB;}
+static void back_to_hub(void){
+    if(!from_hub){close_pending=1;return;}
+    enter_hub();screen=back_page;paint_wifi();
 }

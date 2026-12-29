@@ -126,6 +126,8 @@ export function Config() {
     );
   function values() {
     const value = { ...f };
+    delete value.Dashcam;
+    delete value.SD;
     for (const k of numbers) value[k] = Number(value[k] || 0);
     if (!value.Switch) delete value.WiFiKey;
     if (value.Protocol !== "sftp") delete value.Pin;
@@ -197,27 +199,6 @@ export function Config() {
       }
     });
   }
-  const clips = (
-    <Fields icon={Video} title={t("录像怎么备份", "Recording options")}>
-      {toggle("Dashcam", t("行车记录仪模式", "Dashcam mode"))}
-      <small>
-        {t(
-          "每段录像单独保存。停止录像后，从最早的一段开始备份，最后一段可能要等 30 秒。",
-          "Clips stay separate. Oldest first after recording stops. The last clip may need 30 seconds.",
-        )}
-      </small>
-      {toggle(
-        "KeepBoth",
-        t("同名文件内容不同，两份都保留", "Keep both on name conflict"),
-      )}
-      <small className={f.Dashcam && !f.KeepBoth ? "warn" : ""}>
-        {t(
-          "循环录像建议开启。否则遇到同名但内容不同的文件，备份会停下来。",
-          "Recommended for loop recordings. Otherwise conflicts stop the job.",
-        )}
-      </small>
-    </Fields>
-  );
   const wifi = (
     <Fields icon={Wifi} title={t("相机的 Wi-Fi", "Camera Wi-Fi")}>
       {field("SSID", t("Wi-Fi 名称", "Wi-Fi name"), {
@@ -399,28 +380,32 @@ export function Config() {
     <form autoComplete="off" onSubmit={submit}>
       <div className="grid settings">
         <div className="stack">
-          {s.Host && clips}
           {wifi}
           {target}
-          {!s.Host && clips}
         </div>
         <div className="stack">
           <Fields icon={FolderOpen} title={t("备份哪些文件", "Backup scope")}>
-            <p>
+            <small>
               {t(
-                "默认备份相机内置存储里的视频。",
-                "Internal videos are included.",
+                "视频默认备份，插卡后会自动包含 SD 卡。",
+                "Videos are included. Mounted SD cards are backed up automatically.",
               )}
-            </p>
-            {toggle("SD", t("同时备份 SD 卡", "Include SD card"))}
-            {f.SD && (
-              <small>{t("备份时必须插卡。", "Requires a mounted card.")}</small>
-            )}
+            </small>
             {toggle("Photos", t("照片 · JPG / DNG", "Photos · JPG / DNG"))}
             {toggle(
               "Sidecars",
               t("预览视频和录音 · LRF / WAV", "Proxies and audio · LRF / WAV"),
             )}
+            {toggle(
+              "KeepBoth",
+              t("同名文件内容不同，两份都保留", "Keep both on name conflict"),
+            )}
+            <small>
+              {t(
+                "分段视频会逐个备份。关闭此项时，遇到同名但内容不同的文件会暂停上传。",
+                "Clips stay separate. Conflicts stop the transfer unless both copies are kept.",
+              )}
+            </small>
             {field("Days", t("文件修改时间", "Modified"), {
               options: [
                 [0, t("全部日期", "All dates")],

@@ -95,7 +95,7 @@ export const trigger = (t, key) =>
   t(
     ...({
       audit: ["检查备份", "Audit"],
-      auditall: ["检查相机", "Internal audit"],
+      auditall: ["清卡前检查", "Full audit"],
       auditcard: ["检查相机和 SD 卡", "Camera and SD audit"],
       charge: ["接电备份", "On power"],
       selected: ["所选文件", "Selection"],
