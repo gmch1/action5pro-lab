@@ -190,8 +190,8 @@ export function Config() {
         await request("/settings", value);
         close(
           t(
-            "已提交。如果手机连着相机热点，请在 12 秒内断开。相机会试存文件，后屏显示「设置已保存」后生效。",
-            "Submitted. Disconnect from the camera hotspot within 12 seconds. Check the rear screen for confirmation after the write test.",
+            "已提交。相机会测试连接，后屏显示「备份目标已保存」后生效。",
+            "Submitted. Check the rear screen for confirmation after the camera tests the connection.",
           ),
         );
       } finally {

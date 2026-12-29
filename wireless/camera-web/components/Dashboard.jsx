@@ -74,13 +74,14 @@ function Hero() {
     </section>
   );
 }
-function Actions() {
+function Actions({ upToDate }) {
   const { t, task, go, live: v, saved, locked, online } = useApp();
   const checking = isAudit(v),
     running = active(v),
     resume = paused(v),
     power = v.Phase === "powerdown";
   const blocked = locked || v.Busy || !online;
+  if (upToDate) return null;
   const startLabel = !saved.Host
     ? t("设置备份位置", "Set up backup")
     : resume
@@ -165,6 +166,27 @@ function Backup() {
     d = v.Dashboard;
   const running = active(v),
     checking = isAudit(v);
+  const upToDate =
+    saved.Host &&
+    d.Scanned &&
+    d.Pending === 0 &&
+    [
+      "idle",
+      "pairing",
+      "empty",
+      "verified",
+      "previous",
+      "configured",
+      "checked",
+    ].includes(v.Phase);
+  const hasAuditResult = v.ReportReady || (checking && v.Phase === "verified");
+  const selectedMirror =
+    saved.MirrorHost && saved.MirrorSSID && v.SSID === saved.MirrorSSID;
+  const targets = [];
+  if (saved.Host && !selectedMirror)
+    targets.push([saved.Host, saved.Share, saved.Path]);
+  if (saved.MirrorHost && (!saved.MirrorSSID || selectedMirror))
+    targets.push([saved.MirrorHost, saved.MirrorShare, saved.MirrorPath]);
   return (
     <section className="panel backup">
       <div className="title">
@@ -211,13 +233,13 @@ function Backup() {
       ) : (
         <div className="destination">
           <small>{t("备份到", "Destination")}</small>
-          <b>
-            {saved.Host
-              ? [saved.Host, saved.Share, saved.Path]
-                  .filter(Boolean)
-                  .join(" / ")
-              : t("还没设置 NAS", "No NAS configured")}
-          </b>
+          {targets.length ? (
+            targets.map((target, i) => (
+              <b key={i}>{target.filter(Boolean).join(" / ")}</b>
+            ))
+          ) : (
+            <b>{t("还没设置 NAS", "No NAS configured")}</b>
+          )}
           {saved.Host && (
             <div>
               <button
@@ -238,18 +260,26 @@ function Backup() {
           )}
         </div>
       )}
-      {!running && v.Phase !== "pairing" && (
-        <div className="notice">
-          {describe(t, v.Phase)}{" "}
-          {["powerdown", "countdown"].includes(v.Phase) && v.Percent + " s"}
-          {v.ReportReady && (
-            <button className="text" onClick={() => go(1, true)}>
-              {t("查看检查结果", "View results")}
-            </button>
-          )}
+      {upToDate && !hasAuditResult && (
+        <div className="green" role="status">
+          {t("没有新文件", "No new files")}
         </div>
       )}
-      <Actions />
+      {!running &&
+        (v.Phase !== "pairing" || v.ReportReady) &&
+        !(v.Phase === "empty" && d.Scanned && d.Pending > 0) &&
+        (!upToDate || v.Phase === "checked" || hasAuditResult) && (
+          <div className="notice">
+            {v.Phase !== "pairing" && describe(t, v.Phase)}{" "}
+            {["powerdown", "countdown"].includes(v.Phase) && v.Percent + " s"}
+            {v.ReportReady && (
+              <button className="text" onClick={() => go(1, true)}>
+                {t("查看检查结果", "View results")}
+              </button>
+            )}
+          </div>
+        )}
+      <Actions upToDate={upToDate} />
       <div className="quick">
         <button id="quickFiles" onClick={() => go(1)}>
           <FolderOpen />

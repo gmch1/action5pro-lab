@@ -123,7 +123,7 @@ export default function Console() {
         throw Error(
           r.status === 429
             ? t(
-                "配对码已用过或失效，请在相机上重新打开「扫码设置」。",
+                "配对码已用过或失效，请在相机上重新打开「手机扫码设置」。",
                 "Open pairing on the camera for a new code.",
               )
             : t(
@@ -275,7 +275,7 @@ export default function Console() {
       if (n <= 0)
         return close(
           t(
-            "配对已到期。请在相机上重新打开「扫码设置」。",
+            "配对已到期。请在相机上重新打开「手机扫码设置」。",
             "Pairing expired. Open pairing on the camera again.",
           ),
         );
@@ -381,8 +381,8 @@ export default function Console() {
             >
               <p>
                 {t(
-                  "在相机上点备份旁的「设置 → 扫码设置」，输入后屏上的 8 位配对码。",
-                  "Choose Settings next to Backup, then Pair on the camera. Enter the 8-digit code shown on its screen.",
+                  "在相机的「系统设置 → Wi-Fi / NAS → 备份目标」中点「手机扫码设置」，输入后屏上的 8 位配对码。",
+                  "On the camera, open System Settings → Wi-Fi / NAS → Backup destination and choose phone setup. Enter the 8-digit code from the rear screen.",
                 )}
               </p>
               <input

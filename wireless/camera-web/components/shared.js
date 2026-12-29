@@ -67,7 +67,10 @@ const labels = {
   power: ["请接上电源", "Connect power"],
   deferred: ["相机正忙，请稍后再试", "Camera busy, try again later"],
   shooting: ["请先停止拍摄或退出回放", "Stop recording or playback first"],
-  changed: ["刚录完的文件请等 30 秒再试", "Wait 30 seconds after recording"],
+  changed: [
+    "素材有变化，请等 30 秒再试。",
+    "Files changed. Wait 30 seconds and try again.",
+  ],
   network: ["请连接允许备份的 Wi-Fi", "Join an approved network"],
   unconfigured: ["请先设置备份位置", "Choose a destination first"],
   unreachable: ["连不上 NAS，请检查 IP", "Check the NAS address"],

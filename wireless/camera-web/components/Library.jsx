@@ -111,6 +111,8 @@ export function Library() {
     [report, setReport] = useState(null),
     [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(auditOpen);
+  const hasCard = live.Storage?.some((m) => m.Name === "SD");
+  const hasInternal = live.Storage?.some((m) => m.Name === "Internal");
   async function reload() {
     setLoading(true);
     try {
@@ -127,9 +129,21 @@ export function Library() {
     reload().catch(fail);
   }, []);
   useEffect(() => {
-    if (open && live.ReportReady) api("report").then(setReport).catch(fail);
-    else setReport(null);
-  }, [open, live.ReportReady]);
+    let current = true;
+    setReport(null);
+    if (open && live.ReportReady) {
+      api("report")
+        .then((rows) => {
+          if (current) setReport(rows);
+        })
+        .catch((e) => {
+          if (current) fail(e);
+        });
+    }
+    return () => {
+      current = false;
+    };
+  }, [open, live.ReportReady, live.ControlKey]);
   const day = (x) => stamp(x.Modified).slice(0, 10);
   const folder = (x) => x.Name.slice(0, x.Name.lastIndexOf("/") + 1);
   const matches = files.filter(
@@ -228,22 +242,26 @@ export function Library() {
           {t("清卡前检查", "Check before clearing")}
         </summary>
         <p>
-          {t(
-            "检查所有日期的素材，不上传也不删除。",
-            "Check all supported files without changing them.",
-          )}
+          {!hasInternal
+            ? t(
+                "无法确认存储状态，请先检查相机。",
+                "Cannot confirm storage. Check the camera first.",
+              )
+            : hasCard
+              ? t(
+                  "检查内置存储和 SD 卡中所有日期的素材，不上传也不删除。",
+                  "Check all dates on internal storage and the SD card without changing files.",
+                )
+              : t(
+                  "未检测到 SD 卡，仅检查内置存储中所有日期的素材。",
+                  "No SD card detected. Only internal storage will be checked, for all dates.",
+                )}
         </p>
         <div className="row">
           <button
             id="auditall"
-            disabled={blocked}
-            onClick={() =>
-              task(
-                live.Storage?.some((m) => m.Name === "SD")
-                  ? "auditcard"
-                  : "auditall",
-              )
-            }
+            disabled={blocked || !hasInternal}
+            onClick={() => task(hasCard ? "auditcard" : "auditall")}
           >
             {t("开始检查", "Start check")}
           </button>
@@ -255,6 +273,12 @@ export function Library() {
               {report.filter((x) => x.State === "verified").length} /{" "}
               {report.length}
             </p>
+            <small>
+              {t("本次报告", "This report")} · {t("内置存储", "Internal")}{" "}
+              {report.filter((x) => x.Name.startsWith("Internal/")).length} ·{" "}
+              {t("SD 卡", "SD card")}{" "}
+              {report.filter((x) => x.Name.startsWith("SD/")).length}
+            </small>
             {report
               .filter((x) => x.State !== "verified")
               .map((x) => (
