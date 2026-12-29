@@ -1,0 +1,6 @@
+#define DROPBEAR_SVR_PASSWORD_AUTH 0
+#define DROPBEAR_SVR_PAM_AUTH 1
+#define DROPBEAR_SVR_LOCALTCPFWD 0
+#define DROPBEAR_SVR_REMOTETCPFWD 0
+#define DROPBEAR_SFTPSERVER 0
+#define DEFAULT_ROOT_PATH "/data/ac204-nas/ssh:/usr/sbin:/usr/bin:/sbin:/bin"

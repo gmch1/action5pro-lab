@@ -99,6 +99,7 @@ void wifi_poll(void){
     }
     wipe(cmd,sizeof cmd);
     if(!wifi_parse(response,&list)){memset(&list,0,sizeof list);strcpy(list.state,"offline");}
+    wipe(response,sizeof response);
     pthread_mutex_lock(&gate);
     if(!pending[0])cached=list;
     pthread_mutex_unlock(&gate);
@@ -122,7 +123,7 @@ int tools_request(const char *op,const char *id,char fields[5][64]){
 int ssh_request(int enable){
     if(pthread_mutex_trylock(&gate))return 0;
     if(pending[0]){pthread_mutex_unlock(&gate);return 0;}
-    strcpy(pending,enable?"ssh on\n":"ssh off\n");
+    strcpy(pending,enable==2?"ssh renew\n":enable?"ssh on\n":"ssh off\n");
     strcpy(cached.state,"working");
     pthread_mutex_unlock(&gate);
     return 1;

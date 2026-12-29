@@ -23,7 +23,10 @@ const (
 )
 
 type supportSSH struct {
-	busy            bool
+	busy, pam       bool
+	pin             string
+	pinUntil        time.Time
+	tries           int
 	state, ip, ssid string
 	until           time.Time
 }
@@ -47,7 +50,7 @@ func sshStop() error {
 	defer stop()
 	return exec.CommandContext(ctx, "systemctl", "stop", sshUnit).Run()
 }
-func sshReady() bool {
+func sshReady(pam bool) bool {
 	for _, dir := range []string{sshDir, sshDir + "/home", sshDir + "/home/.ssh"} {
 		info, e := os.Lstat(dir)
 		if e != nil || !info.IsDir() || info.Mode().Perm()&0077 != 0 || info.Sys().(*syscall.Stat_t).Uid != 0 {
@@ -56,7 +59,10 @@ func sshReady() bool {
 	}
 	for _, path := range []string{"dropbear", "host", "home/.ssh/authorized_keys"} {
 		info, e := os.Lstat(sshDir + "/" + path)
-		if e != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Uid != 0 || info.Size() == 0 || info.Mode().Perm()&0077 != 0 {
+		if pam && path == "home/.ssh/authorized_keys" && os.IsNotExist(e) {
+			continue
+		}
+		if e != nil || !info.Mode().IsRegular() || info.Sys().(*syscall.Stat_t).Uid != 0 || (info.Size() == 0 && !(pam && path == "home/.ssh/authorized_keys")) || info.Mode().Perm()&0077 != 0 {
 			return false
 		}
 	}
@@ -79,13 +85,23 @@ func (c *controller) sshReply(now time.Time) string {
 		x.state = "working"
 	}
 	mins := max(0, int((x.until.Sub(now)+time.Minute-1)/time.Minute))
-	return fmt.Sprintf("W1 ssh %s %s\n535348 %d %d 0\n.\n", ip, x.state, sshPort, mins)
+	label, flags := "SSH", 0
+	if x.pam && x.state == "on" {
+		flags = 2
+		if x.validPIN(now) {
+			label, flags = x.pin, 1
+		}
+	}
+	return fmt.Sprintf("W1 ssh %s %s\n%x %d %d %d\n.\n", ip, x.state, label, sshPort, mins, flags)
 }
 func (c *controller) sshCommand(ctx context.Context, cmd string) string {
 	op := strings.TrimSpace(cmd)
 	x := &c.ssh
 	if c.lab {
 		return "error\n"
+	}
+	if strings.HasPrefix(op, "ssh auth") || op == "ssh renew" {
+		return c.pinCommand(ctx, op)
 	}
 	if op == "ssh status" {
 		c.refreshWifi(ctx)
@@ -104,6 +120,7 @@ func (c *controller) sshCommand(ctx context.Context, cmd string) string {
 	if !start && x.state != "on" {
 		return c.sshReply(time.Now())
 	}
+	x.pin = ""
 	previous := *x
 	x.busy = true
 	c.wg.Add(1)
@@ -123,13 +140,15 @@ func (c *controller) sshCommand(ctx context.Context, cmd string) string {
 	return c.sshReply(time.Now())
 }
 func launchSSH(parent context.Context) supportSSH {
-	if !sshReady() {
+	pam := pinReady()
+	if !sshReady(pam) {
 		return supportSSH{state: "missing"}
 	}
 	ctx, stop := context.WithTimeout(parent, 8*time.Second)
 	defer stop()
 	a, ip, mode := actual(ctx)
-	if mode != "sta" || a.name == "" || !net.ParseIP(ip).IsPrivate() {
+	info, _ := iw(ctx, "info")
+	if !station(info) || mode != "sta" || a.name == "" || !net.ParseIP(ip).IsPrivate() {
 		return supportSSH{state: "network"}
 	}
 	if !deviceReady(false) {
@@ -138,12 +157,16 @@ func launchSSH(parent context.Context) supportSSH {
 	if sshListening(ip) {
 		return supportSSH{state: "occupied"}
 	}
-	if exec.CommandContext(ctx, "systemd-run", sshArgs(ip)...).Run() != nil {
+	if exec.CommandContext(ctx, "systemd-run", sshStartArgs(ip, pam)...).Run() != nil {
 		return supportSSH{state: "failed"}
 	}
 	for i := 0; i < 12 && ctx.Err() == nil; i++ {
 		if managedListener() && sshListening(ip) {
-			return supportSSH{state: "on", ip: ip, ssid: a.name, until: time.Now().Add(sshTTL)}
+			x := supportSSH{state: "on", ip: ip, ssid: a.name, until: time.Now().Add(sshTTL), pam: pam}
+			if pam {
+				x.issue(time.Now())
+			}
+			return x
 		}
 		time.Sleep(120 * time.Millisecond)
 	}
@@ -153,13 +176,17 @@ func launchSSH(parent context.Context) supportSSH {
 
 const sshPID = "/run/ac204-support-ssh.pid"
 
-func managedListener() bool {
+func managedListener() bool { return listenerPath() != "" }
+func listenerPath() string {
 	pid, err := strconv.Atoi(read(sshPID))
 	if err != nil || pid <= 1 {
-		return false
+		return ""
 	}
 	exe, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
-	return err == nil && exe == sshDir+"/dropbear"
+	if err == nil && (exe == sshDir+"/dropbear" || exe == pinDir+"/dropbear") {
+		return exe
+	}
+	return ""
 }
 
 // Independent of the UI polling rate. systemd enforces the upper bound even
@@ -195,14 +222,20 @@ func (c *controller) watchSSH(ctx context.Context) {
 				if e != nil {
 					continue
 				}
+				x.pam = listenerPath() == pinDir+"/dropbear"
 				x.until = st.ModTime().Add(sshTTL)
 				x.ip = ip
 				x.ssid = ap.name
 				x.state = "on"
 			}
-			if mode == "sta" && x.ip == ip && ap.name != "" && x.ssid == ap.name && time.Now().Before(x.until) {
+			info, _ := iw(ctx, "info")
+			if !x.validPIN(time.Now()) {
+				x.pin = ""
+			}
+			if station(info) && mode == "sta" && x.ip == ip && ap.name != "" && x.ssid == ap.name && time.Now().Before(x.until) {
 				next = x
 			} else if sshStop() != nil && managedListener() {
+				x.pin = ""
 				next = x
 			}
 		}

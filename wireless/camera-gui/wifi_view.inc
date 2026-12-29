@@ -197,7 +197,9 @@ static void show_ssh(void){
     int ready=!strcmp(networks.mode,"ssh")&&networks.count==1;
     int enabled=ready&&!strcmp(networks.state,"on");
     char line[96];
-    const char *state=enabled?"SSH 2222 已开启":"SSH 2222 已关闭";
+    char remaining[64];
+    snprintf(remaining,sizeof remaining,"SSH 已开启    剩余 %d 分钟",networks.rows[0].db);
+    const char *state=enabled?remaining:"SSH 2222 已关闭";
     if(!ready||working())state="正在检查";
     else if(!strcmp(networks.state,"missing"))state="请先安装 SSH";
     else if(!strcmp(networks.state,"network"))state="请先连接 Wi-Fi";
@@ -209,12 +211,17 @@ static void show_ssh(void){
     if(ready&&strcmp(networks.ip,"-"))snprintf(line,sizeof line,"ssh -p %d root@%s",networks.rows[0].freq,networks.ip);
     else strcpy(line,"Wi-Fi  --");
     make_text(panel,portrait?(AcRect){12,237,388,331}:(AcRect){28,143,684,208},line,white);
-    if(enabled)snprintf(line,sizeof line,"剩余 %d 分钟    关闭后 Wi-Fi 保持连接",networks.rows[0].db);
-    else strcpy(line,"开启 30 分钟    仅限已设置的设备");
-    if(portrait)snprintf(line,sizeof line,"%s %d 分钟",enabled?"剩余":"开启",enabled?networks.rows[0].db:30);
+    int codes=enabled&&networks.rows[0].flags;
+    if(codes&&networks.rows[0].flags==1)snprintf(line,sizeof line,"密码  %.6s    3 分钟内有效",networks.rows[0].name);
+    else if(codes)strcpy(line,"密码已失效");
+    else if(enabled)strcpy(line,"仅限已设置的设备");
+    else strcpy(line,"开启 30 分钟");
+    if(codes){
+        button(13,portrait?(AcRect){12,459,388,540}:(AcRect){28,293,345,377},"换密码",gray);
+    }
     make_text(panel,portrait?(AcRect){10,358,390,456}:(AcRect){12,222,700,276},line,0xffcecece);
     const char *title=enabled?(prompt==10?"确认关闭":"关闭 SSH"):(prompt==11?"确认开启":"开启 SSH");
-    button(9,portrait?(AcRect){12,552,388,652}:(AcRect){134,293,578,377},!ready||working()?"请稍候":title,ready&&!working()?gold:gray);
+    button(9,portrait?(AcRect){12,552,388,652}:codes?(AcRect){367,293,684,377}:(AcRect){134,293,578,377},!ready||working()?"请稍候":title,ready&&!working()?gold:gray);
 }
 static void paint_wifi(void){
     if(wifi_group)ew.remove(panel,wifi_group);
@@ -239,6 +246,7 @@ static void wifi_input(int n){
     if(n==0&&(screen==LIST||screen==SSH_VIEW)){enter_hub();return;}
     if(screen==SSH_VIEW){
 
+        if(n==13&&!strcmp(networks.state,"on")&&networks.rows[0].flags){ssh_request(2);prompt=0;return;}
         if(n!=9||strcmp(networks.mode,"ssh")||working())return;
         int action=!strcmp(networks.state,"on")?10:11;
         if(prompt!=action||ew.ticks()-prompt_start>=8000){prompt=action;prompt_start=ew.ticks();return;}
