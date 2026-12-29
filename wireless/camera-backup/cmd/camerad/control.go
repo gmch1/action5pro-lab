@@ -175,7 +175,7 @@ func countdown(ctx context.Context, seconds int, interval time.Duration, update 
 
 // All callers hold c.mu. A start is durable before it can modify the network.
 func (c *controller) begin(parent context.Context, trigger string, seconds int, candidate *Settings) bool {
-	if c.lanBusy || c.wifiBusy() || c.cancel != nil || parent.Err() != nil || c.pair != nil && !c.remote {
+	if c.inhibited() || c.lanBusy || c.wifiBusy() || c.cancel != nil || parent.Err() != nil || c.pair != nil && !c.remote {
 		return false
 	}
 	if candidate != nil && c.cfg.denied(candidate.SSID) {
@@ -393,6 +393,12 @@ func (c *controller) begin(parent context.Context, trigger string, seconds int, 
 func (c *controller) handle(parent context.Context, cmd string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if cmd == "health" {
+		return c.health()
+	}
+	if c.inhibited() && cmd != "status" {
+		return "busy\n"
+	}
 	if strings.HasPrefix(cmd, "ssh ") {
 		return c.sshCommand(parent, cmd)
 	}
@@ -531,6 +537,10 @@ func (c *controller) schedule(ctx context.Context) {
 		case now := <-ticker.C:
 			powered := externalPower()
 			c.mu.Lock()
+			if c.inhibited() {
+				c.mu.Unlock()
+				continue
+			}
 			c.policyTick(ctx, now, powered)
 			if !powered && !c.pausedJob() {
 				c.extraAttempts = 0

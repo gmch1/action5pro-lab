@@ -30,6 +30,7 @@ type progress struct {
 }
 type task func(context.Context, func(archive.Progress)) error
 type controller struct {
+	maintenanceState
 	ssh supportSSH
 	// These are ephemeral handles, scoped to the paired UI. Never persist them.
 	controlKey, clipOwner, clipID, reportID, settingsKey string
@@ -285,6 +286,15 @@ func main() {
 		os.Exit(2)
 	}
 	c := controller{current: progress{phase: "idle"}, lab: lab, dir: persistent, setupDelay: 12}
+	if service {
+		exe, err := os.Executable()
+		if err != nil {
+			os.Exit(2)
+		}
+		c.release = filepath.Base(filepath.Dir(exe))
+		c.service = true
+		c.probing = transactionPending(c.dir)
+	}
 	if lab {
 		c.dir = runtimeDir
 	}
@@ -317,6 +327,9 @@ func main() {
 		c.cfg = profile{Settings: settings, Revision: id()}
 	} else {
 		if err := load(c.dir+"/settings.json", &c.cfg); err != nil || !serial.MatchString(c.cfg.Revision) {
+			if !os.IsNotExist(err) {
+				c.fault = "config"
+			}
 			c.cfg = profile{}
 			c.current.phase = "unconfigured"
 		} else if c.cfg.validate() != nil {
@@ -331,11 +344,13 @@ func main() {
 	}
 	c.loadDashboard()
 	if c.recoverState() != nil {
+		c.fault = "journal"
 		c.current.phase = "save_failed"
 		c.cfg.Charging = false
 		c.cfg.Shutdown = false
 	}
-	if recoverNetwork() != nil {
+	if !c.probing && recoverNetwork() != nil {
+		c.fault = "network"
 		c.current.phase = "restore_failed"
 	}
 	if st, e := os.Lstat(socket); e == nil && st.Mode()&os.ModeSocket != 0 {
@@ -350,10 +365,7 @@ func main() {
 	defer l.Close()
 	go func() { <-ctx.Done(); l.Close() }()
 	if !lab {
-		go c.previews(ctx)
-		go c.schedule(ctx)
-		go c.autoJoin(ctx)
-		go c.watchSSH(ctx)
+		go c.startJobs(ctx)
 	}
 	for {
 		peer, e := l.Accept()
@@ -362,6 +374,11 @@ func main() {
 		}
 		peer.SetDeadline(time.Now().Add(time.Second))
 		line, e := bufio.NewReader(io.LimitReader(peer, 2048)).ReadString('\n')
+		if e == nil && line == "maintain\n" {
+			c.wg.Add(1)
+			go func(conn net.Conn) { defer c.wg.Done(); c.lease(ctx, conn, 15*time.Second) }(peer)
+			continue
+		}
 		if e == nil {
 			io.WriteString(peer, c.handle(ctx, strings.TrimSuffix(line, "\n")))
 		}

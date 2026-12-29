@@ -9,9 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"os"
 	"os/exec"
-	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -56,8 +54,7 @@ func (c *controller) liveFor(ctx context.Context, client string) live {
 		d.ETA = 0
 	}
 	temp, _ := strconv.Atoi(read("/sys/class/power_supply/battery/temp"))
-	version, _ := os.Readlink(c.dir + "/current")
-	v := live{Version: filepath.Base(version), Phase: c.current.phase, File: c.failedFile, Battery: battery(), Temp: temp, Percent: c.current.percent, Index: c.current.index, Count: c.current.count, Dashboard: d, IP: c.wifi.ip, SSID: c.wifi.current.name, Powered: externalPower(), Diagnostic: c.report}
+	v := live{Version: c.release, Phase: c.current.phase, File: c.failedFile, Battery: battery(), Temp: temp, Percent: c.current.percent, Index: c.current.index, Count: c.current.count, Dashboard: d, IP: c.wifi.ip, SSID: c.wifi.current.name, Powered: externalPower(), Diagnostic: c.report}
 	v.Trigger = c.displayTrigger()
 	if c.controlKey == "" {
 		c.controlKey = id()

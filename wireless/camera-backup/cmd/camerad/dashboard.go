@@ -202,7 +202,7 @@ func (c *controller) summary() string {
 // Previews use local metadata only. Explicit audits always read the target.
 func (c *controller) refresh(ctx context.Context) {
 	c.mu.Lock()
-	if c.cancel != nil || c.wifiBusy() || c.cfg.validate() != nil {
+	if c.inhibited() || c.cancel != nil || c.wifiBusy() || c.cfg.validate() != nil {
 		c.mu.Unlock()
 		return
 	}

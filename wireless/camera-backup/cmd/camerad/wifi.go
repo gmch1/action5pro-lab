@@ -357,7 +357,7 @@ func modify(p profile, op, ssid, key string) (profile, error) {
 
 func (c *controller) wifiCommand(ctx context.Context, line string) string {
 	fields := strings.Fields(line)
-	if c.lab || len(fields) < 2 || len(fields) > 4 || ctx.Err() != nil {
+	if c.inhibited() || c.lab || len(fields) < 2 || len(fields) > 4 || ctx.Err() != nil {
 		return "error\n"
 	}
 	op := fields[1]
@@ -516,7 +516,7 @@ func (c *controller) autoJoin(ctx context.Context) {
 	for _, n := range c.cfg.Networks {
 		enabled = enabled || n.Auto
 	}
-	if !enabled || c.cancel != nil || c.pair != nil || c.wifiBusy() || !c.wifi.visible.IsZero() {
+	if c.inhibited() || !enabled || c.cancel != nil || c.pair != nil || c.wifiBusy() || !c.wifi.visible.IsZero() {
 		c.mu.Unlock()
 		return
 	}
