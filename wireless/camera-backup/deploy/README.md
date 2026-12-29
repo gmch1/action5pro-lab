@@ -1,12 +1,16 @@
 # Action 5 Pro 安装、升级和移除
 
-[菜单守护与升级恢复设计（待实现）](RECOVERY.md)
+本文只列当前版本可执行的操作。[后屏接入原理](../../camera-gui/ARCHITECTURE.md)解释挂载机制。[恢复设计](RECOVERY.md)里的长期守护、紧急禁用标记和断电事务尚未实现。
 
-适用已授权的 AC204，需现有 root SSH。先核对版本、外部供电和拍摄状态。安装会在相机空闲时重启后屏 GUI，升级前应取消任务并等待收尾。只安装普通交互版，不安装模拟触摸或测试录制工具。
+## 安装前
+
+- 仅适用于已有 root SSH、固件指纹匹配的 AC204。安装包不会替你开通首次 SSH。升级前保留独立的 USB 维护通道，备份现有配置，旧版可能不识别新字段。
+- 接通外部供电，电量至少 40%，停留在空闲预览。结束拍摄、回放、配对、切网和备份任务。安装过程中后屏 GUI 会重启。当前脚本不能排除所有拍摄竞态。
+- 下文将开发机命令和相机命令分开。开发机从仓库根目录先执行 `cd wireless`，把 `CAMERA_IP` 设为当前已核验的相机地址。需要 Python 3、Go 1.22 或兼容版本、nm、AArch64 Linux GCC 或 [Zig 构建环境](../../camera-gui/README.md#构建与测试)。
 
 ## 构建与推送
 
-网页资源包已随源码提交。改动网页后，先执行 `(cd camera-web && npm ci && npm run build)`。以下命令在项目根目录执行。依赖 Go 1.22、Python 3、AArch64 GCC 或 [Zig 构建环境](../../camera-gui/README.md)。
+**开发机，工作目录为 wireless。** 网页资源包已入库。只有修改了网页源码才需要先执行 `(cd camera-web && npm ci && npm run build)`。
 
 ```sh
 set -e
@@ -15,37 +19,93 @@ sh camera-gui/build.sh
 python3 -B camera-backup/deploy/push.py --camera "root@${CAMERA_IP:?请设置相机地址}" --boot
 ```
 
-用 `--camera root@相机地址` 指定其他已验证的 SSH 地址。不加 `--boot` 将保持安装但关闭开机启动。脚本检查发布文件摘要、相机型号和后屏指纹，在 /data/ac204-nas 中按内容分版本，current 指向生效版本。/etc/systemd/system/ac204-nas.service 负责运行和异常重启。开机模式在 /etc/init.post_boot.sh 添加有边界标记的加载命令，以适应延迟挂载的 /etc。不会安装 SSH 自启。相机重启后调试连接可能需要 USB ADB 恢复。
+首次安装和升级使用相同命令。默认连接端口 22，使用机身限时 SSH 时加 `--port 2222`。仅推送正式版 `menu.so`。脚本校验发布文件、机型及后屏指纹，通过 `/data/ac204-nas/current` 指向按内容命名的发布目录。
 
-后台起来后使用短期 systemd 计时器尝试挂接菜单。检测到相机正在使用素材、图形服务不健康或指纹改变时保留原界面。确认后屏系统设置出现入口，查看服务状态和帧完成时间。前后屏共存和实际冷启动仍需实机验收。
+**省略 `--boot` 会关闭本项目的开机启动，包括升级时。** 选择开机启动时，安装器在 `/etc/init.post_boot.sh` 管理一段启动命令。它不把 SSH 设置成开机自启。看到 `systemctl is-enabled ac204-nas.service` 返回 `disabled` 时还要检查启动块。
 
-## 操作与恢复
+安装过程直接调用菜单加载流程。之后后台独立启动时，约 9 秒后尝试加载一次。若当时条件不满足，或原厂 GUI 后来重启，菜单可能消失。当前没有周期性重挂。
 
-以下命令在相机 root shell 执行。
+## 只读检查
+
+**开发机。** 有本地构建时可比较版本目录名。按实际连接端口添加 `--port 2222`。
 
 ```sh
-systemctl status ac204-nas.service
+python3 -B camera-backup/deploy/push.py --camera "root@${CAMERA_IP:?请设置相机地址}" --check
+```
+
+查看输出里的 `match True` 或 `match False`。脚本只比较本地清单推导的目录名和远端 current 链接，版本不匹配时也可能返回退出码 0。它不能证明磁盘内容完整、后台已运行或插件已加载。
+
+**相机 root shell。** 可通过已有维护连接进入。SSH 不通时，可在直连相机的开发机先用 `adb devices -l` 核对设备，再通过已授权的 `adb -d shell` 进入。
+
+```sh
+systemctl is-active ac204-nas.service gui.service
+readlink /data/ac204-nas/current
+grep -F 'AC204 NAS managed boot' /etc/init.post_boot.sh
+systemctl is-active ac204-nas-panel.timer nas-ui-rollback.timer
+pid=$(systemctl show gui.service --value -p MainPID)
+if [ -n "$pid" ] && [ "$pid" != 0 ]; then
+    grep -E '/run/ac204-nas-ui/(menu|trial)\.so|libgui_image_loader\.so' "/proc/$pid/maps"
+    grep -F '/etc/disp0_plugins_config.json' "/proc/$pid/mountinfo"
+fi
+cat /run/ac204-nas-ui/status.json
+```
+
+- 两个服务应为 `active`。正式菜单加载后通常能看到 `menu.so` 和原厂图片库。加载完成后两个一次性定时器通常已不活动或已回收。查不到定时器本身不代表故障。
+- 将状态文件中的 `pid` 与 GUI 的 MainPID 对照，查看 `attached`、`root_ready` 和 `error`。间隔数秒再次查看回调计数，空闲时状态更新会变慢。预览页上的 `menu_attached=0` 不能单独判定菜单丢失。
+- 映射为 `trial.so`、带 `(deleted)` 或版本不一致时，先确认是否有试验或升级仍在进行。不要覆盖正在映射的库。
+- 最后在机身验证两处入口。下拉后左滑一次到快捷页，再从系统设置中「无线麦克风」下方进入「Wi-Fi / NAS」。
+
+## 按症状恢复
+
+以下命令均在**相机 root shell** 执行。每次只执行对应操作，完成后重新做只读检查。涉及界面变更时先确认相机空闲、没有任务或其他安装会话。
+
+### 后台正常，菜单消失
+
+确认当前 GUI 未加载本项目插件、没有试验回退定时器后执行。此操作可能重启后屏 GUI。
+
+```sh
 python3 -I -B /data/ac204-nas/current/manage.py panel
+```
+
+如果运行中的 GUI 已映射运行目录下的文件，现有实现可能直接返回。不要用反复重启后台来强制刷新菜单。
+
+### 后台没有运行
+
+先查失败原因。固件或文件校验失败时停止操作。确认安装完整、后台处于停止状态且没有遗留任务后，可启动已安装服务。
+
+```sh
+systemctl start ac204-nas.service
+```
+
+等待启动及一次性菜单加载完成再检查。停止后台可能恢复相机热点，让当前 SSH 断开。
+
+### 新版本有问题，切回上一版本
+
+确认 `/data/ac204-nas/previous` 指向的发布目录仍然存在，并备份用户配置。此操作会切换整个程序版本并重新启动服务。
+
+```sh
 python3 -I -B /data/ac204-nas/current/manage.py rollback
 ```
 
-第二条仅在服务运行且菜单未加载时使用。第三条切回上一份已通过检查的发布，配置和数据保留。若新版本发布后无法启动且 SSH 不可达，可用同一台已授权相机的 USB ADB 运行管理命令。
+当前回滚依赖 current 下的管理器和发布校验。当前版本损坏、固件改变或上次安装中断时可能失败。保留现场和维护通道，不要手工混用两个版本。开发者临时测试中的 `session.py rollback` 只尝试退出后屏扩展，不能切换软件版本。
 
-要卸载，在相机空闲时执行：
+### Wi-Fi 或 SSH 断开
+
+切回 Mimo 热点会断开路由器网络。先重新加入可信 Wi-Fi，核对 DHCP 地址。机身开关控制 2222，旧维护服务可能独立使用 22。两者的开启状态和授权列表彼此独立。具体操作见 [Wi-Fi 与 SSH](../../camera-gui/WIFI.md)。不要把某台开发机的私有调试脚本当成仓库自带命令。
+
+## 卸载
+
+先关闭机身 SSH，改用独立维护通道。在相机空闲时执行以下命令。停止服务可能会切网。
 
 ```sh
 python3 -I -B /data/ac204-nas/current/manage.py uninstall
 ```
 
-卸载移除本项目的服务、启动块、发布文件和后屏覆盖，保留设置、任务记录、相机原片和 NAS 文件。配置中包含 SMB 和可选 Wi-Fi 凭据，管理员目录权限 0700，文件权限 0600，未加密。若设备将交给他人，请另行清除专用配置并撤销 NAS 专用账号权限。不要公开这些文件或有效配对码。
-
-## 比较版本
-
-从项目根目录执行 `python3 -B camera-backup/deploy/push.py --camera "root@$CAMERA_IP" --check`，按与安装相同的清单规则比较本地构建和相机当前发行目录，仅读取版本，不上传。网页「相机」也会显示当前发行目录名。
+正常完成后移除本项目的服务、启动块、发布文件和后屏覆盖。保留设置、备份成功记录、相机原片、NAS 文件和可选 SSH 目录。卸载不会替你撤销所有 SSH 公钥。设备转交前请单独清理凭据。不要分享配置、密钥或配对码。
 
 ## 可选的机身 SSH 开关
 
-仅适用于已自行安装匹配的纯公钥 Dropbear 和可信授权公钥的 AC204，仓库不分发服务器、主机私钥或授权列表。先通过受信任的维护连接确认设备、程序来源、主机密钥和授权列表，安装备份服务之后在开发机上执行一次：
+仅适用于已自行安装匹配的纯公钥 Dropbear 和可信授权公钥的 AC204，仓库不分发服务器、主机私钥或授权列表。先通过受信任的维护连接确认设备、程序来源、主机密钥和授权列表，安装备份服务之后，在开发机的 `wireless/` 目录执行一次。
 
 ```sh
 ssh root@"$CAMERA_IP" 'python3 -I -B -' < camera-backup/deploy/prepare_ssh.py
@@ -53,4 +113,6 @@ ssh root@"$CAMERA_IP" 'python3 -I -B -' < camera-backup/deploy/prepare_ssh.py
 
 导入程序检查机型、已知二进制摘要和密钥文件权限，仅在设备本地将运行所需文件复制到管理员私有目录 `/data/ac204-nas/ssh`。不会覆盖已有安装或启动服务。授权列表是独立副本，撤销公钥时请同时更新该目录下的 `home/.ssh/authorized_keys`。卸载备份服务不会删除这个目录，转交设备前需单独清理，先关闭 SSH 并保留独立维护通道。
 
-从机身打开后，用 `python3 -B camera-backup/deploy/push.py --camera "root@$CAMERA_IP" --port 2222 --boot` 可通过此连接升级。升级已安装的服务时，手动连接的 Wi-Fi 会保留。普通停止服务仍按原有策略恢复热点。
+从机身打开后，用 `python3 -B camera-backup/deploy/push.py --camera "root@$CAMERA_IP" --port 2222 --boot` 可通过此连接升级。升级程序检测到本项目的手动联网标记时会尝试保留连接。普通停止服务仍按原有策略恢复热点。
+
+需要 6 位一次性密码时，另行准备[临时密码组件](../ssh/README.md)。仅运行公钥导入脚本不会启用密码登录。

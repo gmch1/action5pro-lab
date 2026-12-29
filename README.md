@@ -4,11 +4,16 @@
 
 ## 无线备份与相机管理（实验版）
 
-[项目入口](wireless/README.md) · [安装与回滚](wireless/camera-backup/deploy/README.md) · [机身操作](wireless/camera-gui/MANAGEMENT.md) · [电脑与手机管理台](wireless/camera-web/README.md) · [验证清单](wireless/device-evidence/README.md)
+| 使用场景 | 文档 |
+| --- | --- |
+| 安装或使用相机 | [无线模块入口](wireless/README.md) · [安装与升级](wireless/camera-backup/deploy/README.md) · [机身操作](wireless/camera-gui/MANAGEMENT.md) · [网页管理](wireless/camera-web/README.md) |
+| 菜单消失或升级异常 | [当前可用的排查与恢复](wireless/camera-backup/deploy/README.md#只读检查) · [自动恢复设计（待实现）](wireless/camera-backup/deploy/RECOVERY.md) |
+| 理解源码 | [整体架构](docs/08-project-roadmap.md) · [原厂 GUI 接入原理](wireless/camera-gui/ARCHITECTURE.md) · [增量备份](wireless/camera-backup/README.md) |
+| 了解测试覆盖 | [实机结果和未验证项](wireless/device-evidence/README.md) |
 
-**脱敏发布版未重新完成实机验收。** 网页遥控拍摄、原片删除、物理断电恢复、SD 热插拔、自动关机和长期运行等仍未验证。请先用测试素材验证。备份不会自动删除原片，网页另有需要明确确认的单文件永久删除功能。
+**仅适用于已有管理员访问且固件匹配的 AC204。** 已有单机安装、升级和备份实测，尚未完成全流程验收。网页遥控拍摄、真实原片删除、物理断电恢复、SD 热插拔、自动关机和长期运行仍待验证。请先用测试素材。备份不会自动删除原片，网页另有需要明确确认的单文件永久删除功能。
 
-无线模块的构建和部署命令从 `wireless/` 目录执行。原有设备维护工具仍在仓库根目录。
+无线模块的命令从 `wireless/` 目录执行。仓库根目录的 EDL 工具用于设备研究和分区备份，日常安装和恢复菜单无需运行。
 
 本项目只支持 Action 5 Pro，不是 DJI Action 系列或 QCS8550 设备的通用项目。
 Action 4、其他 Action 型号、Pocket 系列以及其他厂商设备均不在支持范围内。
@@ -59,7 +64,7 @@ Action 4、其他 Action 型号、Pocket 系列以及其他厂商设备均不在
 - 系统包含 `wpa_supplicant`、`hostapd` 和 DHCP 客户端，硬件支持 STA/AP。
 - 设备的 Linux 可见内存少于物理内存，主要原因是相机流水线等预留内存。
 
-## 文档导航
+## 设备研究与恢复文档
 
 1. [范围、安全边界与脱敏规则](docs/01-scope-and-safety.md)
 2. [进入 9008 与只读备份](docs/02-edl-backup.md)
@@ -103,7 +108,7 @@ python3 action5_edl.py backup \
   --python <VENV_PYTHON>
 ```
 
-## 测试
+## 只读 EDL 工具测试
 
 ```bash
 python3 -m unittest discover -s tests -v

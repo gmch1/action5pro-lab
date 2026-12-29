@@ -1,14 +1,24 @@
-# DJI Osmo Action 5 Pro 无线备份与相机管理
+# Action 5 Pro 无线备份与相机管理
 
-适用于已取得管理员权限且固件指纹匹配的 AC204。第三方实验项目，非 DJI 官方功能。使用前请另存重要素材。**发布版整体未完成实机验收，尤其不要仅凭网页状态清卡。**
+相机直接把素材备份到 NAS。适用于已有管理员访问、固件指纹匹配的 AC204。请先用测试文件验证自己的设备和存储。
 
-- [从机身或浏览器开始](camera-gui/MANAGEMENT.md) · [Wi-Fi](camera-gui/WIFI.md) · [安装、回滚与卸载](camera-backup/deploy/README.md)
-- [后屏插件](camera-gui/README.md) · [Go 备份服务](camera-backup/README.md) · [Next.js 管理台](camera-web/README.md) · [只读观测](device-probe/README.md)
-- [机身截图与预览](camera-gui/SCREENS.md) · [电脑端截图](camera-web/screens/desktop.png) · [手机端截图](camera-web/screens/phone.png)
-- [已验证与未验证清单](device-evidence/README.md)
+| 你要做什么 | 从这里开始 |
+| --- | --- |
+| 首次安装、升级、移除 | [部署手册](camera-backup/deploy/README.md) |
+| 连接 Wi-Fi、设置备份、查找 NAS 文件 | [机身使用指南](camera-gui/MANAGEMENT.md) · [页面截图](camera-gui/SCREENS.md) |
+| 管理保存的网络或开启 SSH | [Wi-Fi 与 SSH](camera-gui/WIFI.md) · [可选临时密码组件](camera-backup/ssh/README.md) |
+| 通过手机或电脑设置、选片和核验 | [网页管理台](camera-web/README.md) · [电脑截图](camera-web/screens/desktop.png) · [手机截图](camera-web/screens/phone.png) |
+| 相机能开机，但菜单消失 | [先检查后台和 GUI](camera-backup/deploy/README.md#只读检查) |
+| 了解原厂页面接入与适配边界 | [插件与回调 Hook](camera-gui/ARCHITECTURE.md) · [构建与测试](camera-gui/README.md) |
+| 了解增量记录、校验与自动任务 | [相机后台](camera-backup/README.md) · [只读观测](device-probe/README.md) |
+| 判断哪些功能实测过 | [验证清单](device-evidence/README.md) · [待实现的恢复设计](camera-backup/deploy/RECOVERY.md) |
 
-## 发布范围
+## 开始前
 
-提供当前管理台、相机服务、后屏插件及相关测试源码。不包含设备凭据、原片、固件、旧原型、解包分析脚本或私人实验环境。网页截图使用模拟数据。文档中的示例地址需要换成自己的设备地址。部署必须显式指定目标相机。
+从仓库根目录执行 `cd wireless`。以下各模块的开发机命令以这里为起点，进入子目录的命令会单独标出。相机 shell 与开发机终端请分开使用。
 
-配对窗口内的客户端可以操作设备，请只在可信网络使用。口令等配置以明文存储于相机管理员目录，不要上传运行时目录。自动上传、关机、通知等选项请在了解风险后自行开启。
+机身下拉第二屏用于日常备份。首次配置或修改目标，进入「系统设置 → Wi-Fi / NAS → 备份目标」。没有新文件时，快捷页只显示状态。清卡前应主动执行只读核验，普通增量备份无法发现所有远端变化。
+
+配对只在可信网络上使用。相机的管理员目录保存账号和密钥材料，部分为明文。不要分享配置、运行目录、活动配对码或登录密码。项目不附带原厂固件、维护密钥或已配置的 SSH 服务器。
+
+[返回项目首页](../README.md) · [架构与路线图](../docs/08-project-roadmap.md)

@@ -26,7 +26,7 @@
 
 ## 构建
 
-使用 Next.js Pages Router、React 和 Lucide 图标。开发机验证环境为 Node.js 24、npm 11、Python 3。执行以下命令，生成中英文静态入口与本地资源包。
+使用 Next.js Pages Router、React 和 Lucide 图标。开发机验证环境为 Node.js 24、npm 11、Python 3。在 `wireless/` 目录执行以下命令，生成中英文静态入口与本地资源包。
 
 ```sh
 cd camera-web
@@ -36,7 +36,7 @@ npm run build
 
 构建结束后，`pack.py` 将导出文件写入 [site.zip](../camera-backup/cmd/camerad/site.zip)。该文件随源码提交，Go 构建时通过 go:embed 嵌入。相机不需要 Node、外部 CDN 或常驻前端服务器。页面修改后请一起提交资源包，并按[安装流程](../camera-backup/deploy/README.md)重建和部署。
 
-本地开发使用 `npm run dev`，只提供界面，设备接口需要配对。前端测试使用打包后的真实静态资源和模拟设备接口，避免误操作设备。在仓库项目目录运行以下命令。浏览器测试需要 Python Playwright 和 Chromium，可通过 CHROMIUM 指定浏览器路径。
+本地开发使用 `npm run dev`，只提供界面，设备接口需要配对。前端测试使用打包后的真实静态资源和模拟设备接口，避免误操作设备。重新回到 `wireless/` 目录运行以下命令。浏览器测试需要 Python Playwright 和 Chromium，可通过 CHROMIUM 指定浏览器路径。
 
 ```sh
 python3 -B -m unittest discover -s camera-backup

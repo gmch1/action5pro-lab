@@ -1,5 +1,7 @@
 # Wi-Fi 与无线 ADB 调研
 
+本文保留早期联网实验。日常连接请使用[机身网络菜单](../wireless/camera-gui/WIFI.md)。后台已实现 STA 与原厂热点切换，运行期间不要同时手动启动第二套网络进程。无线 ADB 与机身 SSH 是不同的连接方式。
+
 ## 已确认组件
 
 系统存在：
@@ -10,8 +12,7 @@
 - DHCP 客户端；
 - DJI 自有的 `dji_network` 服务。
 
-这证明硬件和基础用户空间支持连接家庭 Wi-Fi。实际产品功能还需要处理
-`dji_network` 与自定义服务之间的状态协调，避免双方抢占 `wlan0`。
+当前协调逻辑见[网络适配脚本](../wireless/camera-backup/network.py)和[后台网络管理](../wireless/camera-backup/cmd/camerad/wifi.go)。
 
 ## 临时 STA 验证流程
 
@@ -27,7 +28,7 @@
 
 不要把真实 SSID/PSK 写进 shell 脚本、Git 历史或截图。
 
-## 本次结果
+## 早期实验结果
 
 设备成功以 STA 模式关联 5 GHz WPA2 网络并取得 IPv4/IPv6 地址，说明家庭 Wi-Fi
 和后续 NAS 同步路线可行。
