@@ -147,9 +147,8 @@ def failed(b, now):
 
 
 def write_isolation(info):
-    from_file = ISOLATED.parent
     gui.put(ISOLATED, json.dumps(info))
-    for path in (ISOLATED, from_file):
+    for path in (ISOLATED, ISOLATED.parent):
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
         try:
             os.fsync(fd)
@@ -161,6 +160,14 @@ def quarantine(release, boot):
     prior = isolation(release)
     if prior.get("boot") != boot:
         write_isolation(dict(boot=boot, release=release.name, boots=prior.get("boots", 0) + 1))
+
+
+def note_stability(release, b):
+    if b["failures"]:
+        b["failures"] = 0
+        gui.put(BUDGET, json.dumps(b))
+    if isolation(release).get("boots") == 1:
+        write_isolation(dict(boot=b["boot"], release=release.name, boots=0))
 
 
 def check_menu(release, manifest, gate, auto=False):
@@ -271,7 +278,8 @@ def monitor(release, first_boot):
     boot = gui.BOOT_ID.read_text().strip()
     m = d.manifest(release)
     seen = Observations()
-    startup = first_boot
+    seen_file = d.RUN / "panel-boot-complete"
+    startup = first_boot and not d.exists(seen_file)
     due = time.monotonic() + 9
     while d.current() == release:
         now = time.monotonic()
@@ -284,11 +292,20 @@ def monitor(release, first_boot):
             elif d.exists(ATTEMPT):
                 s = gui.attempt()
                 state = "attaching"
-                if s and s["phase"] == "return":
+                if s and (
+                    s["phase"] == "return"
+                    or now - s["started"] >= (15 if s["phase"] == "armed" else 180)
+                ):
                     state = "rollback-pending"
                     with gui.lock(d.BASE / "deploy.lock"):
-                        if not d.exists(d.TXN):
-                            gui.restore(s["token"])
+                        if not d.exists(d.TXN) and gui.attempt(s["token"]):
+                            # Reconcile a missed timer, but do not interfere with
+                            # a live deployment or grant the UI new permissions.
+                            if not gui.pid():
+                                gui.restore(s["token"])
+                            else:
+                                with Lease(d.worker(release)):
+                                    gui.restore(s["token"])
                 elif s and s.get("variant") == "trial":
                     startup = False
                     state = "trial"
@@ -313,18 +330,17 @@ def monitor(release, first_boot):
                     except (OSError, ValueError, KeyError, RuntimeError):
                         count = None
                     state = seen.sample(now, identity, count, gui.awake())
-                    if (
-                        seen.healthy_since is not None
-                        and now - seen.healthy_since >= 600
-                        and b["failures"]
-                    ):
-                        b["failures"] = 0
-                        gui.put(BUDGET, json.dumps(b))
+                    if seen.healthy_since is not None and now - seen.healthy_since >= 600:
+                        note_stability(release, b)
                 elif kind == "stock" and startup:
                     state = "waiting-for-idle"
                     if b["attempts"] >= 4:
                         state = "retry-limit"
-                    elif now >= max(due, b["due"]) and gui.awake():
+                    elif (
+                        now >= max(due, b["due"])
+                        and gui.awake()
+                        and gui.usb_states() == ["not attached"]
+                    ):
                         with gui.lock(d.BASE / "deploy.lock"):
                             d.require(
                                 not d.exists(d.TXN) and d.current() == release, "deployment pending"
@@ -339,6 +355,10 @@ def monitor(release, first_boot):
                     state = "menu-missing" if kind == "stock" else kind
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError):
             state = "deferred"
-            due = now + 15
+            current = budget(release, boot)
+            due = current["due"] if current["failures"] > b["failures"] else now + 15
+            b = current
+        if not startup and not d.exists(seen_file):
+            gui.put(seen_file, boot)
         write_report(state, identity, b, release)
-        time.sleep(5)
+        time.sleep(1 if state == "deploying" else 5)

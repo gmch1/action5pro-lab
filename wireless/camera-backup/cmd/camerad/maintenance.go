@@ -14,8 +14,8 @@ import (
 // Only the private, local Unix socket accepts maintenance commands. Never
 // forward them from the paired HTTP API. c.mu serializes admission with jobs.
 type maintenanceState struct {
-	service, probing, leased bool
-	release, fault           string
+	service, probing, leased, inPlace bool
+	release, fault                    string
 }
 
 func (c *controller) inhibited() bool {
@@ -72,6 +72,19 @@ func (c *controller) lease(ctx context.Context, conn net.Conn, ttl time.Duration
 	}
 }
 
+// An upgrade does not represent another power connection or a new boot.
+// Suppress the initial plug cycle and auto-join without disabling later events.
+func inPlaceUpdate(dir, boot string) bool {
+	var tx struct {
+		BootID string `json:"boot_id"`
+		Before string `json:"before"`
+		Action string `json:"action"`
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "transaction.json"))
+	return err == nil && len(data) <= 65536 && json.Unmarshal(data, &tx) == nil &&
+		boot != "" && tx.BootID == boot && tx.Action == "install" && tx.Before != ""
+}
+
 func transactionPending(dir string) bool {
 	_, err := os.Lstat(filepath.Join(dir, "transaction.json"))
 	return !os.IsNotExist(err)
@@ -97,6 +110,8 @@ func (c *controller) startJobs(ctx context.Context) {
 	c.mu.Unlock()
 	go c.previews(ctx)
 	go c.schedule(ctx)
-	go c.autoJoin(ctx)
+	if !c.inPlace {
+		go c.autoJoin(ctx)
+	}
 	go c.watchSSH(ctx)
 }

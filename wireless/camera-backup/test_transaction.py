@@ -34,6 +34,7 @@ class FakeCamera:
         self.gui = "stock"
         self.service = None
         self.guard = False
+        self.timers = set()
         self.restarts = 0
         self.starts = 0
         self.managed = dict(settings=b"private", keys=b"private", receipts=b"private")
@@ -161,6 +162,10 @@ class FakeCamera:
         if op == "daemon-reload":
             return b""
         name = args[0]
+        if name.startswith("ac204-reconcile-") and name.endswith(".timer"):
+            if op == "stop":
+                self.timers.discard(name)
+            return b"active" if name in self.timers else b"inactive"
         if op == "is-active":
             if name == self.unit.name and self.service or name == guard.GUARD and self.guard:
                 return b"active"
@@ -183,6 +188,9 @@ class FakeCamera:
         raise AssertionError((op, args))
 
     def run_cmd(self, *args, **kwargs):
+        if args[0] == "/usr/bin/systemd-run" and args[-2] == "reconcile":
+            self.timers.add("ac204-reconcile-" + args[-1] + ".timer")
+            return b""
         if args[0] != "/usr/bin/systemd-run" or args[-3] != "guard":
             raise AssertionError(args)
         self.guard = True
@@ -336,3 +344,49 @@ class Lifecycle(unittest.TestCase):
             self.assertEqual(c.service, old)
             self.assertFalse(d.TXN.exists())
             self.assertEqual(c.restarts, 1)
+
+    def test_same_boot_recovery_ignores_stale_timer(self):
+        with FakeCamera() as c:
+            m.install(True, c.staging("A"))
+            old = d.current()
+            self.assertFalse(c.timers)
+            with patch.object(m, "start_worker", side_effect=PowerLoss), self.assertRaises(PowerLoss):
+                m.install(True, c.staging("B"))
+            tx = m.read_tx()
+            self.assertIn("ac204-reconcile-" + tx["id"] + ".timer", c.timers)
+            m.reconcile("a" * 16)
+            self.assertTrue(d.TXN.exists())
+            m.reconcile(tx["id"])
+            self.assertEqual(d.current(), old)
+            self.assertEqual(c.service, old)
+            self.assertFalse(c.timers)
+            m.reconcile(tx["id"])
+            self.assertEqual(c.snapshot(), c.managed)
+
+    def test_boot_recovers_damaged_current_without_importing_it(self):
+        with FakeCamera() as c:
+            m.install(True, c.staging("A"))
+            previous = d.current()
+            m.install(True, c.staging("B"))
+            broken = d.current()
+            (broken / "manage.py").write_text("not a script")
+            c.reset_runtime()
+            result = m.start_at_boot()
+            self.assertEqual(result["result"], "restored")
+            self.assertEqual(d.current(), previous)
+            self.assertFalse((c.app / "previous").exists())
+            self.assertEqual(c.service, previous)
+            self.assertEqual(c.snapshot(), c.managed)
+            self.assertFalse(c.timers)
+
+    def test_rollback_does_not_accept_foreign_replacement(self):
+        with FakeCamera() as c:
+            m.install(True, c.staging("A"))
+            m.install(True, c.staging("B"))
+            (d.current() / "manage.py").write_text("bad")
+            c.unit.write_text("external edit")
+            c.reset_runtime()
+            with self.assertRaisesRegex(RuntimeError, "changed service"):
+                m.start_at_boot()
+            self.assertEqual(c.unit.read_text(), "external edit")
+            self.assertIsNone(c.service)

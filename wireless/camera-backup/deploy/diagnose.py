@@ -415,7 +415,8 @@ def inspect(expected="", want_boot="any", expected_plugin="", heartbeat=True):
             regular(TXN, 65536)
             name = json.loads(TXN.read_text())["phase"]
             require(
-                name in ("prepared", "quiesced", "switched", "probing", "committed", "uninstall"),
+                name
+                in ("prepared", "quiesced", "switched", "probing", "committed", "uninstall", "fallback"),
                 "unknown phase",
             )
             return name
@@ -423,6 +424,8 @@ def inspect(expected="", want_boot="any", expected_plugin="", heartbeat=True):
         probe("transaction", phase)
     if exists(RUN / "attachment.json"):
         out["issues"].append("pending GUI operation")
+    if exists(RUN / "trial-stopped"):
+        out["issues"].append("trial recovery pending: use --repair")
     if exists(RUN):
         probe("runtime", lambda: private_dir(RUN) or "private")
     out["disabled"] = exists(BASE / "disable-ui")
@@ -451,6 +454,18 @@ def inspect(expected="", want_boot="any", expected_plugin="", heartbeat=True):
         return out
     if "diagnose.py" in m:
         probe("helper", lambda: helper().name)
+        if exists(BASE / "panel-isolation.json"):
+
+            def breaker():
+                path = BASE / "panel-isolation.json"
+                regular(path, 4096)
+                b = json.loads(path.read_text())
+                require(isinstance(b, dict) and type(b.get("boots")) is int, "invalid quarantine record")
+                return b.get("release") == release.name and b["boots"] >= 2
+
+            probe("quarantined", breaker)
+            if out["quarantined"] is True:
+                out["disabled"] = True
 
         def guard():
             service = props("ac204-panel-guard.service", "MainPID", "ActiveState")
@@ -478,14 +493,18 @@ def inspect(expected="", want_boot="any", expected_plugin="", heartbeat=True):
         }
     if out["panel"] != ("stock" if out["disabled"] else "menu"):
         out["issues"].append("unexpected panel state")
+    if out.get("quarantined") is True:
+        out["issues"].append("menu quarantined")
     if out["panel"] == "menu" and heartbeat:
         probe("heartbeat", lambda: confirm_panel(m["menu.so"]) or "advancing")
         if expected_plugin:
+
             def protocol():
-                data=json.loads((RUN / "status.json").read_text())
-                return data.get("ui_protocol")==1 and expected_plugin==m["menu.so"]
+                data = json.loads((RUN / "status.json").read_text())
+                return data.get("ui_protocol") == 1 and expected_plugin == m["menu.so"]
+
             probe("compatible_menu", protocol)
-    if exists(TXN) and 'transaction' not in out:
+    if exists(TXN) and "transaction" not in out:
         out["issues"].append("deployment started during check")
     return out
 

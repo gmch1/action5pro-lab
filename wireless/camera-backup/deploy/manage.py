@@ -32,7 +32,7 @@ gui = panel.gui
 PY = "/usr/bin/python3"
 SCRIPT = "/data/ac204-nas/installer/manage.py"
 STOP_RULE = b"[Service]\nExecStopPost=\n"
-PHASES = ("prepared", "quiesced", "switched", "probing", "committed", "uninstall")
+PHASES = ("prepared", "quiesced", "switched", "probing", "committed", "uninstall", "fallback")
 
 
 def sync_dir(path):
@@ -295,7 +295,7 @@ def start_worker(release, m):
     while time.monotonic() < end:
         try:
             info = d.check_release(release, m)
-            if "diagnose.py" not in m or bool(info["pending"]) == d.exists(d.TXN):
+            if "diagnose.py" not in m or not info["pending"] or d.exists(d.TXN):
                 require(
                     not info.get("fault") and info["phase"] not in ("save_failed", "restore_failed"),
                     "worker recovery required",
@@ -361,7 +361,7 @@ def plan(before, old, after, new, info):
     kind = d.gui_identity()[2]
     if panel.disabled(after):
         require(kind == "stock", "disable must drain the current menu first")
-        return "backend"
+        return "unchanged" if before == after else "backend"
     if kind == "menu":
         require(before and d.digest(d.RUN / "menu.so") == old["menu.so"], "foreign GUI mapping")
         d.confirm_panel(old["menu.so"])
@@ -387,6 +387,47 @@ def set_previous(name):
         atomic(d.BASE / "previous", d.release_path(name).name.encode())
     else:
         unlink(d.BASE / "previous")
+
+
+def arm_recovery(tx):
+    # Fired by PID 1 even if the SSH client and the deployment job both die.
+    # The helper is already published independently of current.
+    name = "ac204-reconcile-" + tx["id"]
+    run(
+        "/usr/bin/systemd-run",
+        "--quiet",
+        "--collect",
+        "--unit=" + name,
+        "--on-active=120s",
+        "--timer-property=AccuracySec=1s",
+        "--property=UMask=0077",
+        PY,
+        "-I",
+        "-B",
+        str(d.helper() / "manage.py"),
+        "reconcile",
+        tx["id"],
+    )
+    require(ctl("is-active", name + ".timer") == b"active", "transaction rescue unavailable")
+
+
+def clear_transaction(tx):
+    require(read_tx()["id"] == tx["id"], "transaction changed")
+    unlink(d.TXN)
+    # An already queued callback will re-check the id while holding the lock.
+    if tx["boot_id"] == gui.BOOT_ID.read_text().strip():
+        ctl("stop", "ac204-reconcile-" + tx["id"] + ".timer", check=False)
+
+
+def reconcile(token):
+    require(re.fullmatch("[a-f0-9]{16}", token), "invalid rescue token")
+    with gui.lock(d.BASE / "deploy.lock", wait=120):
+        if not d.exists(d.TXN):
+            return
+        tx = read_tx()
+        if tx["id"] != token or tx["boot_id"] != gui.BOOT_ID.read_text().strip():
+            return
+        recover()
 
 
 def journal(tx, phase):
@@ -465,7 +506,71 @@ def wait_ready(release, m):
     raise RuntimeError("worker still in probe mode")
 
 
-def after_commit(tx, release, m, booting=False):
+def record_confirmed(release, manifest):
+    # Never infer a good version from whichever directory happens to be linked.
+    path = d.BASE / "confirmed.json"
+    if release is None:
+        unlink(path)
+        return
+    data = {
+        "release": release.name,
+        "previous": read_previous(),
+        "unit": manifest[d.UNIT.name],
+        "worker": manifest["camerad"],
+        "network": manifest["network.py"],
+    }
+    encoded = json.dumps(data, sort_keys=True).encode()
+    if not path.exists() or path.read_bytes() != encoded:
+        atomic(path, encoded)
+
+
+def fallback(booting=False):
+    """Recover a damaged current from the last confirmed pair only.
+
+    Run from the independent helper. Never execute or import a program from
+    the rejected directory and never overwrite an unrelated system service.
+    """
+    d.firmware()
+    d.conflicts()
+    path = d.BASE / "confirmed.json"
+    d.regular(path, 4096)
+    good = json.loads(path.read_text())
+    rejected = d.release_path(good["release"])
+    require(d.current() in (None, rejected), "unexpected current")
+    previous = read_previous()
+    require(
+        previous and previous == good["previous"] and previous != rejected.name,
+        "no confirmed fallback release",
+    )
+    target = d.release_path(previous)
+    manifest = d.manifest(target)
+    require(d.digest(d.UNIT) == good["unit"], "changed service")
+    info = None
+    if ctl("is-active", d.UNIT.name, check=False) == b"active":
+        require(
+            d.digest(rejected / "camerad") == good["worker"]
+            and d.digest(d.RUN / "network.py") == good["network"],
+            "unrecognized running worker",
+        )
+        info = d.worker(rejected)
+    require(not gui.attempt(), "panel operation pending")
+    require(d.gui_identity()[2] in ("menu", "stock", "absent"), "unrecognized GUI")
+    with panel.Lease(info) as lease:
+        tx = new_tx(None, target, d.boot_kind(d.HOOK.read_bytes()) != "off", "full")
+        tx.update(before=rejected.name, previous=None, keep_manual=(d.RUN / "network/manual").is_file())
+        tx["units"][rejected.name] = good["unit"]
+        if d.gui_identity()[2] == "menu" and d.digest(d.RUN / "menu.so") == manifest["menu.so"]:
+            d.confirm_panel(manifest["menu.so"])
+            tx["mode"] = "backend"
+        if info:
+            gui.safe_window()
+        lease.check()
+        arm_recovery(tx)
+        journal(tx, "fallback")
+        return recover(booting)
+
+
+def after_commit(tx, release, m):
     verify_unit(tx)
     require(
         release == d.current() and (release / d.UNIT.name).read_bytes() == d.UNIT.read_bytes(),
@@ -473,9 +578,9 @@ def after_commit(tx, release, m, booting=False):
     )
     set_previous(tx["before"] if tx["before"] != tx["after"] else tx["previous"])
     set_boot(tx["boot"])
-    if not booting:
-        launch_monitor(release)
-    unlink(d.TXN)
+    record_confirmed(release, m)
+    launch_monitor(release)
+    clear_transaction(tx)
     wait_ready(release, m)
 
 
@@ -485,6 +590,17 @@ def clean_releases():
     previous = read_previous()
     if previous:
         keep.add(d.release_path(previous))
+    helpers = {d.helper()}
+    for release in keep:
+        if release and (release / "panel_guard.py").is_file():
+            helpers.add(d.BASE / d.helper_id(d.manifest(release)))
+    for folder in d.BASE.glob("helper-*"):
+        if folder not in helpers:
+            try:
+                d.helper_manifest(folder)
+                shutil.rmtree(folder)
+            except (RuntimeError, OSError):
+                continue
     for path in d.BASE.glob("release-*"):
         if path in keep:
             continue
@@ -531,6 +647,7 @@ def install(enable=None, source=None):
         else:
             gui.safety_sample()
         lease.check()
+        arm_recovery(tx)
         journal(tx, "prepared")
         try:
             if requested or tx["old_boot"] != "off":
@@ -545,7 +662,9 @@ def install(enable=None, source=None):
             activate(tx, pending)
             journal(tx, "switched")
             journal(tx, "probing")
-            start_worker(pending, m)
+            candidate = start_worker(pending, m)
+            if "diagnose.py" in m:
+                require(candidate["pending"], "candidate started without transaction gate")
             stop_legacy_timer()
             if mode == "full":
 
@@ -593,7 +712,7 @@ def recover(booting=False):
     if tx["action"] == "uninstall":
         return finish_uninstall(tx)
     committed = tx["phase"] == "committed"
-    name = tx["after"] if committed else tx["before"]
+    name = tx["after"] if committed or tx["phase"] == "fallback" else tx["before"]
     target = d.release_path(name) if name else None
     # Never execute code out of the rejected release. Restoration of owned
     # files is allowed even when the original firmware no longer matches.
@@ -601,21 +720,30 @@ def recover(booting=False):
     stop_monitor()
     stop_legacy_timer()
     current = d.current()
-    if d.exists(d.UNIT) and (current != target or not committed):
-        if active_gui() and (tx["mode"] == "full" or not target):
+    if (
+        d.exists(d.UNIT)
+        and (current != target or not committed)
+        and not (
+            current == target
+            and tx["phase"] == "prepared"
+            and ctl("is-active", d.UNIT.name, check=False) == b"active"
+        )
+    ):
+        if d.gui_identity()[2] != "absent" and active_gui() and (tx["mode"] == "full" or not target):
             require(d.gui_identity()[2] == "menu", "unknown panel during recovery")
             gui.stock()
         quiesce_worker(tx)
     activate(tx, target)
     set_boot(tx["boot"] if committed else tx["old_boot"])
-    set_previous(tx["before"] if committed else tx["previous"])
+    set_previous(tx["before"] if committed and tx["before"] != name else tx["previous"])
     if target:
         d.firmware()
         if not booting or d.boot_kind(d.HOOK.read_bytes()) != "off":
             start_worker(target, m)
             if "diagnose.py" in m:
                 launch_monitor(target, startup=booting)
-    unlink(d.TXN)
+    record_confirmed(target, m)
+    clear_transaction(tx)
     return {
         "result": "completed" if committed else "restored",
         "release": name,
@@ -631,8 +759,11 @@ def start_at_boot():
     d.firmware()
     d.conflicts()
     release = d.current()
-    require(release, "no installed release")
-    m = d.manifest(release)
+    try:
+        require(release, "no installed release")
+        m = d.manifest(release)
+    except (OSError, ValueError, RuntimeError):
+        return fallback(booting=True)
     require(d.UNIT.read_bytes() == (release / d.UNIT.name).read_bytes(), "service changed")
     start_worker(release, m)
     if "diagnose.py" in m:
@@ -732,6 +863,7 @@ def finish_uninstall(tx):
         "pair",
         "guard.json",
         "panel-budget.json",
+        "panel-boot-complete",
         "trial-stopped",
         "status.tmp",
         "network.lock",
@@ -739,7 +871,8 @@ def finish_uninstall(tx):
     ):
         (d.RUN / name).unlink(missing_ok=True)
     set_boot("off")
-    unlink(d.TXN)
+    unlink(d.BASE / "confirmed.json")
+    clear_transaction(tx)
     # The independent helper is deliberately last. Keep settings, key files,
     # history, backup receipts and unknown directories.
     if d.exists(d.MANAGER):
@@ -762,6 +895,7 @@ def uninstall():
         tx = new_tx(old, None, False, "full")
         tx["inventory"] = owned_files()
         lease.check()
+        arm_recovery(tx)
         journal(tx, "uninstall")
         return finish_uninstall(tx)
 
@@ -775,6 +909,12 @@ def dispatch(op, policy):
         return repair()
     require(not d.exists(d.TXN), "unfinished transaction; run recovery first")
     if op == "rollback":
+        active = d.current()
+        try:
+            require(active, "missing current")
+            d.manifest(active)
+        except (OSError, ValueError, RuntimeError):
+            return fallback()
         name = read_previous()
         require(name, "no previous release")
         return install(None, d.release_path(name))
@@ -797,6 +937,9 @@ def main(args):
     op = args[0]
     if op == "stage":
         stage()
+        return
+    if op == "reconcile":
+        reconcile(args[1])
         return
     if op == "guard":
         require(args[1] in ("startup", "observe") and SELF == d.helper(), "unexpected guard")

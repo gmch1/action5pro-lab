@@ -129,6 +129,10 @@ def same_mount(current, expected):
 def backend_idle():
     import socket
 
+    if (BASE / "transaction.json").exists() and ctl(
+        "show", "ac204-nas.service", "-p", "ActiveState", "--value"
+    ) in ("inactive", "failed"):
+        return
     if not (ROOT / "backup.sock").exists():
         require(
             not (BASE / "current").exists() or (BASE / "transaction.json").exists(),
@@ -161,20 +165,29 @@ def backend_idle():
     )
 
 
-def usb_idle():
-    states = [p.read_text().strip() for p in Path("/sys/class/udc").glob("*/state")]
+def usb_profile(states, functions):
+    # Stock AC204 exposes four vendor FunctionFS bulk endpoints alongside
+    # root ADB. Reject MTP, storage, UVC and any unrecognized composite mode.
     if states == ["not attached"]:
         return True
-    # A USB deployment uses the debug bridge. Refuse mass storage, MTP,
-    # webcam, unrecognized functions and in-progress enumeration.
-    if states != ["configured"]:
-        return False
+    return states == ["configured"] and functions in (
+        {"ffs.adb"},
+        {"ffs.adb", "ffs.bulk", "ffs.bulk1", "ffs.bulk4", "ffs.bulk5"},
+    )
+
+
+def usb_states():
+    return [p.read_text().strip() for p in Path("/sys/class/udc").glob("*/state")]
+
+
+def usb_idle():
+    states = usb_states()
     functions = {
         p.resolve().name
         for p in Path("/sys/kernel/config/usb_gadget").glob("*/configs/*/*")
         if p.is_symlink()
     }
-    return functions == {"ffs.adb"}
+    return states == usb_states() and usb_profile(states, functions)
 
 
 def panel_idle():
@@ -406,7 +419,14 @@ def rescue(action, token):
     if action == "rescue":
         with lock(ROOT / "mount.lock", wait=12):
             s = attempt(token)
-            if not s or s["phase"] == "checking":
+            if not s:
+                return
+            if (
+                s["phase"] == "checking"
+                and not os.path.lexists(DROP)
+                and prop("Restart") == "always"
+                and pid() > 1
+            ):
                 return
             s["phase"] = "return"
             save_state(s)
@@ -414,8 +434,10 @@ def rescue(action, token):
     if restore(token):
         return
     time.sleep(2)
-    if not restore(token) and attempt(token):
-        schedule(token, "defer", 20)
+    if not restore(token):
+        state = attempt(token)
+        if state and not state.get("stock_started") and not state.get("return_started"):
+            schedule(token, "defer", 20)
 
 
 def restore_now(token):

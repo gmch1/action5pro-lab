@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import zipfile
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -21,7 +22,7 @@ else:
     sys.path.insert(0, str(HERE))
     import diagnose as d
 
-ROOT = HERE.parents[1]
+ROOT = HERE.parent.parent
 STAGE = re.compile(r"/data/ac204-nas/stage\.[a-zA-Z0-9_-]{6,40}")
 DIAG = (HERE / "diagnose.py").read_bytes()
 PRELUDE = DIAG.rsplit(b"\nif __name__", 1)[0] + b"\n"
@@ -172,7 +173,18 @@ def bundle(dest):
             if p.is_file()
         )
         (folder / "SHA256SUMS").write_bytes(listing.encode())
-        folder.rename(dest)
+        if dest.suffix.lower() == ".zip":
+            temp = Path(tmp) / "install.zip"
+            with zipfile.ZipFile(temp, "x", compression=zipfile.ZIP_DEFLATED) as z:
+                for p in sorted(folder.rglob("*")):
+                    if p.is_file():
+                        f = zipfile.ZipInfo("Action5Pro-Lab/" + p.relative_to(folder).as_posix())
+                        f.create_system = 3
+                        f.external_attr = (0o100755 if p.name == "install.sh" else 0o100644) << 16
+                        z.writestr(f, p.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
+            os.link(temp, dest)
+        else:
+            folder.rename(dest)
     return {"result": "packaged", "release": d.release_id(raw)}
 
 
@@ -288,10 +300,11 @@ def parse(argv):
     target.add_argument("--camera", help="root@camera or trusted SSH alias")
     target.add_argument("--adb", action="store_true", help="use authorized USB ADB")
     target.add_argument(
-        "--bundle", type=Path, help="create portable offline installer in a new directory"
+        "--bundle", type=Path, help="create a portable installer in a new folder or .zip"
     )
     p.add_argument("--serial", help="select a specific USB device")
     p.add_argument("--port", type=int)
+    p.add_argument("--json", action="store_true", help="emit machine-readable results")
     operations = p.add_mutually_exclusive_group()
     for flag in ("doctor", "check", "plan", "rollback", "uninstall", "repair", "recover"):
         operations.add_argument("--" + flag, dest="action", action="store_const", const=flag)
@@ -302,7 +315,7 @@ def parse(argv):
     args = p.parse_args(argv)
     if args.bundle and (args.serial or args.port or args.boot or args.action != "install"):
         p.error("bundle creation is local only")
-    if args.boot and args.action not in ("install", "check","plan"):
+    if args.boot and args.action not in ("install", "check", "plan"):
         p.error("boot policy applies to deployment or inspection")
     return args
 
@@ -312,18 +325,20 @@ def forecast(report, expected):
     diff = {"release mismatch", "boot policy mismatch"}
     if report.get("panel") == "stock":
         diff.add("unexpected panel state")
-    problems=[i for i in report["issues"] if i not in diff]
+    if report.get("quarantined") is True and report.get("installed") != expected:
+        diff.add("menu quarantined")
+    problems = [i for i in report["issues"] if i not in diff]
     if problems:
         return "blocked", problems
     if report.get("installed") is None:
         return "first-install", []
-    if report.get("installed")==expected and "unexpected panel state" not in report["issues"]:
+    if report.get("installed") == expected and "unexpected panel state" not in report["issues"]:
         return ("boot-only" if "boot policy mismatch" in report["issues"] else "unchanged"), []
-    if report.get("worker",{}).get("busy"):
+    if report.get("worker", {}).get("busy"):
         return "blocked", ["maintenance window busy"]
-    if report.get("compatible_menu") is True and report.get("worker",{}).get("protocol")==1:
+    if report.get("compatible_menu") is True and report.get("worker", {}).get("protocol") == 1:
         return "backend", []
-    if report.get("panel")=="stock" and report.get("disabled"):
+    if report.get("panel") == "stock" and report.get("disabled") and not report.get("quarantined"):
         return "backend", []
     return "full", []
 
@@ -335,30 +350,113 @@ def main(argv):
     t = Transport(args)
     if args.action == "doctor":
         return t.report()
-    package = sources() if args.action in ("install", "check","plan") else None
-    reuse=False
+    package = sources() if args.action in ("install", "check", "plan") else None
+    reuse = False
     if package:
-        expected=d.release_id(package[1])
-        report=t.report(expected,args.boot or "any",json.loads(package[1])["menu.so"])
-        if args.action=="check":
+        expected = d.release_id(package[1])
+        report = t.report(expected, args.boot or "any", json.loads(package[1])["menu.so"])
+        if args.action == "check":
             return report
-        plan, problems=forecast(report,expected)
-        if args.action=="plan" or problems:
-            report["differences"]=[v for v in report["issues"] if v not in problems]
-            report["issues"]=problems
-            report["plan"]=plan
+        plan, problems = forecast(report, expected)
+        if args.action == "plan" or problems:
+            report["differences"] = [v for v in report["issues"] if v not in problems]
+            report["issues"] = problems
+            report["plan"] = plan
             return report
-        if plan=="unchanged":
-            report["operation"]={"result":plan,"release":expected,"upload":False}
+        if plan == "unchanged":
+            report["operation"] = {"result": plan, "release": expected, "upload": False}
             return report
-        reuse=plan=="boot-only"
+        reuse = plan == "boot-only"
     result = operate(t, args.action, args.boot or "keep", package, reuse=reuse)
     if args.action in ("install", "repair", "rollback"):
         expected = d.release_id(package[1]) if package else result.get("release", "")
         report = t.report(expected, args.boot or "any")
+        if reuse and result.get("result") == "unchanged":
+            result.update(result="boot-only", upload=False)
         report["operation"] = result
         return report
     return result
+
+
+def describe(report):
+    actions = {
+        "packaged": "已生成安装包",
+        "first-install": "首次安装，需要重新加载后屏",
+        "unchanged": "当前版本一致，无需上传或重启",
+        "boot-only": "仅调整开机启动设置",
+        "full": "更新后台并重新加载后屏",
+        "backend": "只更新后台，保留后屏进程",
+        "blocked": "未执行变更，请先处理以下问题",
+        "restored": "已恢复上一个确认版本",
+        "completed": "已完成上一次升级",
+        "nothing-pending": "没有待恢复的事务",
+        "uninstalled": "已卸载，保留用户配置和备份记录",
+        "disabled": "菜单已停用",
+        "attached": "菜单已加载",
+        "restored-stock": "已恢复原厂界面",
+    }
+    info = report.get("operation", report)
+    lines = []
+    if report.get("plan"):
+        lines.append("预计操作  " + actions[report["plan"]])
+    elif info.get("result"):
+        op = info["result"]
+        text = actions.get(op, op)
+        if op == "unchanged" and "upload" not in info:
+            text = "版本与菜单一致"
+        lines.append("执行结果  " + text)
+    if "installed" in report or info.get("release"):
+        lines.append("安装版本  " + str(report.get("installed") or info.get("release") or "未安装"))
+    if report.get("requested") and report["requested"] != report.get("installed"):
+        lines.append("本地版本  " + report["requested"])
+    if "firmware" in report:
+        lines.append("固件校验  " + ("匹配" if report["firmware"] == "match" else "未通过"))
+        lines.append(
+            "开机启动  "
+            + {"off": "关闭", "managed": "开启", "legacy": "旧版开启"}.get(report.get("boot"), "待检查")
+        )
+    if isinstance(report.get("worker"), dict):
+        lines.append(
+            "后台服务  "
+            + (
+                "正在验证版本"
+                if report["worker"].get("pending")
+                else "任务进行中"
+                if report["worker"].get("busy")
+                else "运行中"
+            )
+        )
+    if "panel" in report:
+        lines.append(
+            "后屏界面  "
+            + {
+                "menu": "正式菜单",
+                "stock": "原厂界面",
+                "trial": "试验版",
+                "stale": "版本待核对",
+                "absent": "未运行",
+            }.get(report["panel"], "未知")
+        )
+    if isinstance(report.get("guard"), dict):
+        state = report["guard"]["state"]
+        lines.append(
+            "菜单守护  "
+            + {
+                "healthy": "正常",
+                "asleep": "息屏",
+                "deploying": "正在交接",
+                "observing": "观察中",
+                "menu-missing": "菜单缺失，空闲时可执行 --repair",
+                "disabled": "已禁用",
+                "stalled": "心跳异常",
+                "deferred": "等待空闲",
+            }.get(state, state)
+        )
+    if report.get("transaction"):
+        lines.append("恢复进度  " + report["transaction"] + "。若安装任务已退出，请运行 --recover")
+    for issue in report.get("issues", []):
+        lines.append("需要检查  " + issue)
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
@@ -367,5 +465,9 @@ if __name__ == "__main__":
     except (OSError, ValueError, subprocess.SubprocessError, RuntimeError) as exc:
         print("AC204: " + str(exc), file=sys.stderr)
         sys.exit(2)
-    print(json.dumps(result, sort_keys=True, ensure_ascii=False))
+    print(
+        json.dumps(result, sort_keys=True, ensure_ascii=False)
+        if "--json" in sys.argv or not sys.stdout.isatty()
+        else describe(result)
+    )
     sys.exit(1 if result.get("issues") else 0)

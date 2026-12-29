@@ -5,6 +5,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
@@ -83,6 +84,14 @@ class TransportTests(unittest.TestCase):
             out = folder / "installer"
             with patch.object(push, "sources", return_value=(paths, manifest)):
                 push.bundle(out)
+                first, second = folder / "first.zip", folder / "second.zip"
+                push.bundle(first)
+                push.bundle(second)
+                self.assertEqual(first.read_bytes(), second.read_bytes())
+                with zipfile.ZipFile(first) as package:
+                    self.assertIsNone(package.testzip())
+                    self.assertIn("Action5Pro-Lab/payload/menu.so", package.namelist())
+                    self.assertNotIn("Action5Pro-Lab/payload/trial.so", package.namelist())
                 with self.assertRaises(RuntimeError):
                     push.bundle(out)
             for line in (out / "SHA256SUMS").read_text().splitlines():
@@ -124,19 +133,31 @@ class TransportTests(unittest.TestCase):
                 push.operate(t, "repair", "keep")
             self.assertEqual(start.call_count, 1)
 
-
     def test_plan_and_identical_version_never_upload(self):
-        raw=b'{"menu.so":"digest"}'
-        release=d.release_id(raw)
-        with patch.object(push,'sources',return_value=({},raw)),patch.object(push,'operate') as op:
-            with patch.object(push.Transport,'report',return_value={'issues':[], 'installed':release,'panel':'menu'}):
-                result=push.main(['--camera','camera'])
-                self.assertEqual(result['operation']['result'],'unchanged')
-                self.assertFalse(result['operation']['upload'])
-            with patch.object(push.Transport,'report',return_value={'issues':['release mismatch'], 'installed':'old','compatible_menu':True,'worker':{'protocol':1}}):
-                result=push.main(['--camera','camera','--plan'])
-                self.assertEqual(result['plan'],'backend')
-            with patch.object(push.Transport,'report',return_value={'issues':['firmware mismatch']}):
-                result=push.main(['--camera','camera'])
-                self.assertEqual(result['plan'],'blocked')
+        raw = b'{"menu.so":"digest"}'
+        release = d.release_id(raw)
+        with patch.object(push, "sources", return_value=({}, raw)), patch.object(push, "operate") as op:
+            with patch.object(
+                push.Transport,
+                "report",
+                return_value={"issues": [], "installed": release, "panel": "menu"},
+            ):
+                result = push.main(["--camera", "camera"])
+                self.assertEqual(result["operation"]["result"], "unchanged")
+                self.assertFalse(result["operation"]["upload"])
+            with patch.object(
+                push.Transport,
+                "report",
+                return_value={
+                    "issues": ["release mismatch"],
+                    "installed": "old",
+                    "compatible_menu": True,
+                    "worker": {"protocol": 1},
+                },
+            ):
+                result = push.main(["--camera", "camera", "--plan"])
+                self.assertEqual(result["plan"], "backend")
+            with patch.object(push.Transport, "report", return_value={"issues": ["firmware mismatch"]}):
+                result = push.main(["--camera", "camera"])
+                self.assertEqual(result["plan"], "blocked")
             op.assert_not_called()

@@ -13,7 +13,7 @@ compile() {
 for variant in menu trial; do
     flags=""
     if [ "$variant" = trial ]; then flags=-DLAB_INPUT; fi
-    compile -std=c11 -fPIC -shared -O2 -Wall -Wextra -Werror -fvisibility=hidden \
+    compile -std=c11 -fPIC -shared -O2 -g0 -s -Wall -Wextra -Werror -fvisibility=hidden \
         -Wl,-z,relro,-z,now -Wl,--no-undefined $flags plugin.c ui.c sha256.c observe.c job.c wifi.c \
         -o "$out/$variant.so" -ldl -pthread
     test "$(nm -D --defined-only "$out/$variant.so" | awk '$2=="T"{print $3}')" = gui_image_loader_create

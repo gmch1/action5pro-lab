@@ -294,6 +294,7 @@ func main() {
 		c.release = filepath.Base(filepath.Dir(exe))
 		c.service = true
 		c.probing = transactionPending(c.dir)
+		c.inPlace = c.probing && inPlaceUpdate(c.dir, read("/proc/sys/kernel/random/boot_id"))
 	}
 	if lab {
 		c.dir = runtimeDir

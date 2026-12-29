@@ -130,6 +130,17 @@ class GuardSafetyTests(unittest.TestCase):
                     (root / "status.json").write_text(json.dumps({**sample, **changes}))
                     self.assertEqual(session.panel_idle(), not changes)
 
+    def test_usb_profiles(self):
+        adb = {"ffs.adb"}
+        camera = adb | {"ffs.bulk", "ffs.bulk1", "ffs.bulk4", "ffs.bulk5"}
+        self.assertTrue(session.usb_profile(["configured"], camera))
+        self.assertTrue(session.usb_profile(["configured"], adb))
+        self.assertTrue(session.usb_profile(["not attached"], set()))
+        for endpoint in ("ffs.mtp", "mass_storage.0", "uvc.0", "unknown"):
+            self.assertFalse(session.usb_profile(["configured"], camera | {endpoint}))
+        for states in ([], ["suspended"], ["configured", "configured"]):
+            self.assertFalse(session.usb_profile(states, adb))
+
     def test_single_owner_lock(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "lock"

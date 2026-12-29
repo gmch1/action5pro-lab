@@ -114,3 +114,23 @@ func TestProbeAndLiveVersion(t *testing.T) {
 		t.Fatal("bad health response")
 	}
 }
+
+func TestNoPlugOrBootEventOnUpgrade(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "transaction.json"), []byte(`{"boot_id":"same","action":"install","before":"release-a"}`), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !inPlaceUpdate(dir, "same") || inPlaceUpdate(dir, "new") {
+		t.Fatal("boot classification")
+	}
+	cycle := chargeCycle{suppressed: inPlaceUpdate(dir, "same")}
+	now := time.Now()
+	if cycle.tick(now, true, true, false, "idle") || cycle.tick(now.Add(time.Minute), true, true, false, "idle") {
+		t.Fatal("spurious plug cycle")
+	}
+	cycle.tick(now, false, true, false, "idle")
+	cycle.tick(now, true, true, false, "idle")
+	if !cycle.tick(now.Add(time.Minute), true, true, false, "idle") {
+		t.Fatal("real plug event lost")
+	}
+}

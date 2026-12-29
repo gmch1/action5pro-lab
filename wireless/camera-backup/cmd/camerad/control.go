@@ -529,7 +529,7 @@ func externalPower() bool {
 func (c *controller) schedule(ctx context.Context) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
-	cycle := chargeCycle{}
+	cycle := chargeCycle{suppressed: c.inPlace}
 	for {
 		select {
 		case <-ctx.Done():
