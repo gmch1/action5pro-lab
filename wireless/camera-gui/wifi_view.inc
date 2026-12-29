@@ -1,5 +1,5 @@
 // Included by ui.c to keep all EW access on the registered UI thread.
-enum {LIST,DETAIL,KEYS,TOOLS,FORM,FILES};
+enum {LIST,DETAIL,KEYS,TOOLS,FORM,FILES,SSH_VIEW};
 static int editor=-1,tool_prompt=-1;
 static char fields[5][64];
 static void reset_fields(void){
@@ -76,7 +76,9 @@ static const char *message(void){
     return "未连接";
 }
 static void show_list(void){
-    heading("Wi-Fi 网络管理");
+    button(0,(AcRect){14,6,126,60},"返回",gray);
+    make_text(panel,(AcRect){130,4,428,64},"Wi-Fi 网络管理",white);
+    button(12,(AcRect){444,6,570,60},"SSH",gray);
     button(1,(AcRect){584,6,698,60},working()?"取消":"刷新",working()?gray:gold);
     button(2,(AcRect){16,70,223,119},"可用网络",tab?gray:gold);
     button(3,(AcRect){234,70,441,119},"已保存",tab?gold:gray);
@@ -187,6 +189,29 @@ static void show_keys(void){
 }
 
 #include "tools.inc"
+static void show_ssh(void){
+    heading("SSH");
+    int ready=!strcmp(networks.mode,"ssh")&&networks.count==1;
+    int enabled=ready&&!strcmp(networks.state,"on");
+    char line[96];
+    const char *state=enabled?"SSH 2222 已开启":"SSH 2222 已关闭";
+    if(!ready||working())state="正在检查";
+    else if(!strcmp(networks.state,"missing"))state="请先安装 SSH";
+    else if(!strcmp(networks.state,"network"))state="请先连接 Wi-Fi";
+    else if(!strcmp(networks.state,"busy"))state="相机正在使用，请稍后重试";
+    else if(!strcmp(networks.state,"failed"))state="开启失败，请重试";
+    else if(!strcmp(networks.state,"occupied"))state="2222 已在使用";
+    make_text(panel,(AcRect){12,78,700,133},state,enabled?0xff87dc72:white);
+    box((AcRect){28,143,684,208},gray);
+    if(ready&&strcmp(networks.ip,"-"))snprintf(line,sizeof line,"ssh -p %d root@%s",networks.rows[0].freq,networks.ip);
+    else strcpy(line,"Wi-Fi  --");
+    make_text(panel,(AcRect){28,143,684,208},line,white);
+    if(enabled)snprintf(line,sizeof line,"剩余 %d 分钟    关闭后 Wi-Fi 保持连接",networks.rows[0].db);
+    else strcpy(line,"开启 30 分钟    仅限已设置的设备");
+    make_text(panel,(AcRect){12,222,700,276},line,0xffcecece);
+    const char *title=enabled?(prompt==10?"确认关闭":"关闭 SSH"):(prompt==11?"确认开启":"开启 SSH");
+    button(9,(AcRect){134,293,578,377},!ready||working()?"请稍候":title,ready&&!working()?gold:gray);
+}
 static void paint_wifi(void){
     if(wifi_group)ew.remove(panel,wifi_group);
     mask_label=NULL;
@@ -196,12 +221,22 @@ static void paint_wifi(void){
     box((AcRect){0,0,712,400},dark);
     if(screen==LIST)show_list();
     else if(screen==DETAIL)show_details();
+    else if(screen==SSH_VIEW)show_ssh();
     else if(screen==KEYS)show_keys();else show_tools();
     panel=base;ew.add(base,wifi_group,0);
     wifi_dirty=0;
 }
 static void wifi_input(int n){
     wifi_dirty=1;
+    if(screen==SSH_VIEW){
+        if(n==0){screen=LIST;wifi_visible=1;prompt=0;memset(&networks,0,sizeof networks);return;}
+        if(n!=9||strcmp(networks.mode,"ssh")||working())return;
+        int action=!strcmp(networks.state,"on")?10:11;
+        if(prompt!=action||ew.ticks()-prompt_start>=8000){prompt=action;prompt_start=ew.ticks();return;}
+        if(ew.ticks()-prompt_start>=400 && ssh_request(action==11))prompt=0;
+        return;
+    }
+    if(screen==LIST&&n==12){screen=SSH_VIEW;wifi_visible=3;prompt=0;return;}
     if(wifi_visible==2 && screen!=KEYS){tool_input(n);return;}
     if(n==0){
         if(editor>=0){screen=FORM;editor=-1;clear_password();return;}
@@ -261,10 +296,10 @@ static void wifi_tick(int32_t *changed){
     if(!wifi_dirty && ew.ticks()-last<120)return;
     last=ew.ticks();
     WifiList next;
-    if(wifi_snapshot(&next) && memcmp(&next,&networks,sizeof next)){
+    if(wifi_snapshot(&next) && (screen==SSH_VIEW || strcmp(next.mode,"ssh")) && memcmp(&next,&networks,sizeof next)){
         // Keep hit targets alive while the RSSI fluctuates.
         for(int i=0;i<next.count && i<networks.count;i++)
-            if(!strcmp(next.rows[i].name,networks.rows[i].name) &&
+            if(screen!=SSH_VIEW && !strcmp(next.rows[i].name,networks.rows[i].name) &&
                next.rows[i].db-networks.rows[i].db<3 && networks.rows[i].db-next.rows[i].db<3)
                 next.rows[i].db=networks.rows[i].db;
         if(!wifi_dirty && !memcmp(&next,&networks,sizeof next))return;

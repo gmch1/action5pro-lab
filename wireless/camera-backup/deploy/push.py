@@ -13,7 +13,10 @@ parser=argparse.ArgumentParser()
 parser.add_argument('--check',action='store_true',help='compare the local build with the installed manifest without uploading')
 parser.add_argument('--boot',action='store_true',help='also start after reboot')
 parser.add_argument('--camera',required=True)
+parser.add_argument('--port',type=int,help='SSH port, e.g. 2222 for the on-camera switch')
 args=parser.parse_args()
+if args.port is not None and not 1<=args.port<=65535:
+    parser.error('invalid SSH port')
 if args.camera.startswith('-'):
     parser.error('invalid camera address')
 root=Path(__file__).resolve().parents[2]
@@ -23,7 +26,7 @@ for name in FILES:
     if not src:
         raise SystemExit('Missing '+name)
     files[name]=src
-ssh=['ssh','-oBatchMode=yes','-oConnectTimeout=5',args.camera]
+ssh=['ssh','-oBatchMode=yes','-oConnectTimeout=5',*(['-p',str(args.port)] if args.port else []),args.camera]
 manifest_bytes=json.dumps({n:hashlib.sha256(p.read_bytes()).hexdigest() for n,p in files.items()},sort_keys=True).encode()
 if args.check:
     current=subprocess.check_output([*ssh,'readlink /data/ac204-nas/current'],text=True).strip()
@@ -36,6 +39,6 @@ if not re.fullmatch('/data/ac204-nas/stage[.][A-Za-z0-9]{6}',stage):
 with tempfile.TemporaryDirectory() as tmp:
     manifest=Path(tmp)/'manifest.json'
     manifest.write_bytes(manifest_bytes)
-    subprocess.run(['scp','-O','-oBatchMode=yes',*files.values(),manifest,args.camera+':'+stage+'/'],check=True)
+    subprocess.run(['scp','-O','-oBatchMode=yes',*(['-P',str(args.port)] if args.port else []),*files.values(),manifest,args.camera+':'+stage+'/'],check=True)
     action='enable' if args.boot else 'install'
     subprocess.run([*ssh,f'cd {stage} && chmod 700 camerad && python3 -I -B manage.py {action}'],check=True)

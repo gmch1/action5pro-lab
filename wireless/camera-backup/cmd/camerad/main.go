@@ -30,6 +30,7 @@ type progress struct {
 }
 type task func(context.Context, func(archive.Progress)) error
 type controller struct {
+	ssh supportSSH
 	// These are ephemeral handles, scoped to the paired UI. Never persist them.
 	controlKey, clipOwner, clipID, reportID, settingsKey string
 	clipStop                                             context.CancelFunc
@@ -342,6 +343,7 @@ func main() {
 		go c.previews(ctx)
 		go c.schedule(ctx)
 		go c.autoJoin(ctx)
+		go c.watchSSH(ctx)
 	}
 	for {
 		peer, e := l.Accept()

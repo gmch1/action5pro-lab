@@ -40,3 +40,15 @@ python3 -I -B /data/ac204-nas/current/manage.py uninstall
 ## 比较版本
 
 从项目根目录执行 `python3 -B camera-backup/deploy/push.py --camera "root@$CAMERA_IP" --check`，按与安装相同的清单规则比较本地构建和相机当前发行目录，仅读取版本，不上传。网页「相机」也会显示当前发行目录名。
+
+## 可选的机身 SSH 开关
+
+仅适用于已自行安装匹配的纯公钥 Dropbear 和可信授权公钥的 AC204，仓库不分发服务器、主机私钥或授权列表。先通过受信任的维护连接确认设备、程序来源、主机密钥和授权列表，安装备份服务之后在开发机上执行一次：
+
+```sh
+ssh root@"$CAMERA_IP" 'python3 -I -B -' < camera-backup/deploy/prepare_ssh.py
+```
+
+导入程序检查机型、已知二进制摘要和密钥文件权限，仅在设备本地将运行所需文件复制到管理员私有目录 `/data/ac204-nas/ssh`。不会覆盖已有安装或启动服务。授权列表是独立副本，撤销公钥时请同时更新该目录下的 `home/.ssh/authorized_keys`。卸载备份服务不会删除这个目录，转交设备前需单独清理，先关闭 SSH 并保留独立维护通道。
+
+从机身打开后，用 `python3 -B camera-backup/deploy/push.py --camera "root@$CAMERA_IP" --port 2222 --boot` 可通过此连接升级。升级已安装的服务时，手动连接的 Wi-Fi 会保留。普通停止服务仍按原有策略恢复热点。

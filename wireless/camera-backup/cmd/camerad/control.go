@@ -387,6 +387,9 @@ func (c *controller) begin(parent context.Context, trigger string, seconds int, 
 func (c *controller) handle(parent context.Context, cmd string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if strings.HasPrefix(cmd, "ssh ") {
+		return c.sshCommand(parent, cmd)
+	}
 	if strings.HasPrefix(cmd, "tools ") {
 		return c.toolsCommand(parent, cmd)
 	}

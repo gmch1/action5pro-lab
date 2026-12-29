@@ -71,6 +71,7 @@ void wifi_poll(void){
     pthread_mutex_lock(&gate);
     if(!wifi_visible && !pending[0]){pthread_mutex_unlock(&gate);return;}
     if(pending[0])strcpy(cmd,pending);
+    else if(wifi_visible==3)strcpy(cmd,"ssh status\n");
     else if(wifi_visible==2)snprintf(cmd,sizeof cmd,"tools status %d\n",media_page);
     else strcpy(cmd,"wifi status\n");
     wipe(pending,sizeof pending);
@@ -112,6 +113,15 @@ int tools_request(const char *op,const char *id,char fields[5][64]){
         wipe(value,sizeof value);
     }
     strcat(pending,"\n");
+    strcpy(cached.state,"working");
+    pthread_mutex_unlock(&gate);
+    return 1;
+}
+
+int ssh_request(int enable){
+    if(pthread_mutex_trylock(&gate))return 0;
+    if(pending[0]){pthread_mutex_unlock(&gate);return 0;}
+    strcpy(pending,enable?"ssh on\n":"ssh off\n");
     strcpy(cached.state,"working");
     pthread_mutex_unlock(&gate);
     return 1;

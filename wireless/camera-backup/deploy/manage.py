@@ -173,7 +173,26 @@ def retire_guard():
     ctl('stop',timer)
 
 
-def stop():
+def stop_worker(keep_manual):
+    # The normal stop hook restores the AP. During an in-place upgrade it
+    # would cut the very SSH connection being used for deployment.
+    if not keep_manual:
+        ctl('stop',UNIT.name,timeout=100)
+        return
+    drop=Path('/run/systemd/system')/(UNIT.name+'.d')/'91-ac204-upgrade.conf'
+    drop.parent.mkdir(exist_ok=True)
+    with drop.open('x') as f:
+        f.write('[Service]\nExecStopPost=\n')
+    try:
+        ctl('daemon-reload')
+        require(not ctl('show',UNIT.name,'-p','ExecStopPost','--value'),'unexpected stop hook')
+        ctl('stop',UNIT.name,timeout=100)
+    finally:
+        drop.unlink()
+        ctl('daemon-reload')
+
+
+def stop(keep_manual=False):
     for name in ('ac204-nas-panel.timer','ac204-nas-panel.service'):
         if ctl('is-active',name,check=False) in (b'active',b'activating'):
             ctl('stop',name)
@@ -181,10 +200,10 @@ def stop():
         gui('rollback')
     retire_guard()
     if UNIT.exists():
-        ctl('stop',UNIT.name,timeout=100)
+        stop_worker(keep_manual)
     if ctl('is-active','ac204-videos',check=False)==b'active':
         ctl('stop','ac204-videos',timeout=100)
-    require(not (RUN/'network').exists(),'network recovery pending')
+    require(not (RUN/'network').exists() or keep_manual and (RUN/'network/manual').is_file(),'network recovery pending')
 
 
 def install(enable):
@@ -205,7 +224,8 @@ def install(enable):
             (SELF/name).unlink()
         SELF.rmdir()
     prior=HOOK.read_bytes()
-    stop()
+    keep_manual=bool(old and (RUN/'network/manual').is_file())
+    stop(keep_manual)
     try:
         link(release)
         atomic(UNIT,(release/UNIT.name).read_bytes(),0o644)
@@ -236,7 +256,7 @@ def install(enable):
                 print('retained unrecognized release')
     except Exception:
         ctl('stop','ac204-nas-panel.timer',check=False)
-        ctl('stop',UNIT.name,timeout=100,check=False)
+        stop_worker(keep_manual)
         if active_gui():
             gui('rollback')
         if HOOK.read_bytes()!=prior and HOOK.read_bytes()==boot(prior,enable):

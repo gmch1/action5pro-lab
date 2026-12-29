@@ -34,3 +34,13 @@ class BootTests(unittest.TestCase):
                 else:
                     manage.retire_guard()
                     self.assertIn(stop,ctl.call_args_list)
+
+    def test_keep_manual_resets_override_even_when_stop_fails(self):
+        from unittest.mock import patch,call
+        with tempfile.TemporaryDirectory() as d:
+            root=Path(d)
+            with patch.object(manage,'Path',return_value=root),patch.object(manage,'ctl',side_effect=[b'',b'',RuntimeError('stop'),b'']) as ctl:
+                with self.assertRaises(RuntimeError):
+                    manage.stop_worker(True)
+                self.assertFalse(list(root.rglob('*.conf')))
+                self.assertEqual(ctl.call_args_list[-1],call('daemon-reload'))
