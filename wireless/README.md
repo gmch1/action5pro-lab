@@ -11,7 +11,7 @@
 | 相机能开机，但菜单消失 | [先检查后台和 GUI](camera-backup/deploy/README.md#只读检查) |
 | 了解原厂页面接入与适配边界 | [插件与回调 Hook](camera-gui/ARCHITECTURE.md) · [构建与测试](camera-gui/README.md) |
 | 了解增量记录、校验与自动任务 | [相机后台](camera-backup/README.md) · [只读观测](device-probe/README.md) |
-| 判断哪些功能实测过 | [验证清单](device-evidence/README.md) · [守护与版本恢复](camera-backup/deploy/RECOVERY.md) |
+| 判断哪些功能实测过 | [验证清单](device-evidence/README.md) · [截图来源与复核](camera-gui/SCREENS.md#截图来源与复核) · [守护与版本恢复](camera-backup/deploy/RECOVERY.md) |
 
 ## 开始前
 

@@ -99,4 +99,5 @@ int main(void){
     for(int i=first;i<used;i++)if(strstr(pool[i].text,"root@"))commands++;
     assert(commands==1);
     puts("rear controls OK");
+    return 0;
 }

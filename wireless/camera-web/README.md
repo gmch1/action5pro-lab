@@ -1,8 +1,10 @@
 # Action 5 Pro 相机管理
 
-[电脑首页](screens/desktop.png) · [手机首页](screens/phone.png) · [相机控制](screens/camera.png) · [素材](screens/media.png) · [录像设置](screens/settings.png)
+[电脑首页](screens/desktop.png) · [手机首页](screens/phone.png) · [相机控制](screens/camera.png) · [素材](screens/media.png) · [网络管理](screens/network.png) · [备份设置](screens/settings.png)
 
-以上截图使用浏览器测试数据。相机图案是插画，不显示实时取景。实际状态和操作由相机上的 Go 服务提供。
+[配对入口](screens/pair.png) · [没有新文件](screens/empty.png)
+
+截图由 [Chromium 测试](../camera-backup/test_phone.py)从相机内嵌的网页包生成，使用模拟网络、存储和素材数据。首页显示 14 个待备份文件，素材页按日期筛选其中的 12 个。没有新文件是另一个独立场景。相机图案是插画，不显示实时取景。实际状态和操作由相机上的 Go 服务提供。
 
 ## 连接
 
@@ -13,6 +15,12 @@
 - 相机使用临时自签名证书。核对浏览器显示的 SHA-256 指纹与后屏前 12 位一致后再输入凭据。二维码、配对码及其截图均须保密。
 
 会话从机身生成二维码起持续 3 分钟。PIN 成功后失效，连续失败 5 次后停止受理。要生成新码，先关闭旧配对，再打开设置。网页退出只清除当前页面的会话，要断开全部客户端请在机身关闭配对。保存配置会关闭本次连接，测试结果在后屏查看。
+
+## 日常备份与清卡前核验
+
+首页显示当前备份目标。按 Wi-Fi 选择 NAS 时显示该网络对应的目录，同时备份到两处时显示两个目录。切换目的地后会清除原来的待传数、容量和检查报告，等待新目标的统计结果。没有新文件时不用再点备份，仍可以挑选文件或检查副本。
+
+「检查备份」只检查设置里的范围。「清卡前检查」覆盖所有日期和支持的文件类型。网页显示本次能检查哪些存储，存储状态未知时不能启动。检查结束后从首页打开报告，按来源核对文件数和未通过项。报告中 SD 卡为 0 个时，不能据此判断卡上素材已备份。详见[机身与网页操作指南](../camera-gui/MANAGEMENT.md#查看和选择素材)。
 
 ## 同时使用电脑和手机
 
@@ -34,7 +42,7 @@ npm ci
 npm run build
 ```
 
-构建结束后，`pack.py` 将导出文件写入 [site.zip](../camera-backup/cmd/camerad/site.zip)。该文件随源码提交，Go 构建时通过 go:embed 嵌入。相机不需要 Node、外部 CDN 或常驻前端服务器。页面修改后请一起提交资源包，并按[安装流程](../camera-backup/deploy/README.md)重建和部署。
+构建结束后，`pack.py` 将导出文件写入 [site.zip](../camera-backup/cmd/camerad/site.zip)。该文件随源码提交，Go 构建时通过 go:embed 嵌入。相机不需要 Node、外部 CDN 或常驻前端服务器。页面修改后请[更新并检查截图](../camera-gui/SCREENS.md#截图来源与复核)，一起提交资源包，再按[安装流程](../camera-backup/deploy/README.md)重建和部署。
 
 本地开发使用 `npm run dev`，只提供界面，设备接口需要配对。前端测试使用打包后的真实静态资源和模拟设备接口，避免误操作设备。重新回到 `wireless/` 目录运行以下命令。浏览器测试需要 Python Playwright 和 Chromium，可通过 CHROMIUM 指定浏览器路径。
 

@@ -4,7 +4,7 @@
 
 ## 无线备份与相机管理（实验版）
 
-支持通过已授权的 [USB ADB 安装工具](wireless/camera-backup/deploy/USB.md)或已有 SSH 维护通道交付同一份扩展包。更新前用 `--plan` 查看是否需要重启后屏。已在单台 AC204 通过 SSH 验证升级、兼容版本切换与菜单修复。USB 实线安装和冷启动尚待验收。
+支持通过已授权的 [USB ADB 安装工具](wireless/camera-backup/deploy/USB.md)或已有 SSH 维护通道交付同一份扩展包。更新前用 `--plan` 查看是否需要重启后屏。已在单台 AC204 通过 SSH 验证升级、兼容版本切换与菜单修复。通过 USB 在真机安装和冷启动尚待验收。
 
 | 使用场景 | 文档 |
 | --- | --- |
@@ -30,7 +30,7 @@ Action 4、其他 Action 型号、Pocket 系列以及其他厂商设备均不在
 
 ### 界面预览
 
-从相机顶部下滑，向左滑一次即可备份。首次使用时，按屏幕提示连接 Wi-Fi 并设置 NAS。以后只传新增或有变化的文件。
+从相机顶部下滑，向左滑一次进入快捷备份。首次使用时，按提示连接 Wi-Fi 并设置 NAS。接电并停止拍摄后，点「立即备份」。下次只传新增、变化或未传完的文件。清卡前请先在网页核验。
 
 | 快捷备份 · 本地预览 | 备份设置 · 后屏实机截图 |
 | --- | --- |
@@ -45,7 +45,7 @@ Action 4、其他 Action 型号、Pocket 系列以及其他厂商设备均不在
 
 </details>
 
-**网页管理台**使用模拟数据，点击图片可查看大图。
+**网页管理台**截图来自当前内嵌网页包，使用模拟数据。实机截图来自早前的 AC204 测试，已[逐组核对来源和适用范围](wireless/camera-gui/SCREENS.md#截图来源与复核)。
 
 <table>
 <tr><th>电脑端</th><th>手机端</th></tr>
@@ -55,7 +55,7 @@ Action 4、其他 Action 型号、Pocket 系列以及其他厂商设备均不在
 </tr>
 </table>
 
-[更多机身截图与预览](wireless/camera-gui/SCREENS.md) · [相机控制](wireless/camera-web/screens/camera.png) · [素材选择](wireless/camera-web/screens/media.png) · [网页设置](wireless/camera-web/screens/settings.png)
+[更多机身截图与预览](wireless/camera-gui/SCREENS.md) · [网页配对](wireless/camera-web/screens/pair.png) · [网络管理](wireless/camera-web/screens/network.png) · [相机控制](wireless/camera-web/screens/camera.png) · [素材选择](wireless/camera-web/screens/media.png) · [网页设置](wireless/camera-web/screens/settings.png)
 
 ## 已验证结论
 
