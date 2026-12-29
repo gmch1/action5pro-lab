@@ -53,7 +53,9 @@ static struct {
     void (*item_press)(void *,AcSlot);
     void (*item_disabled_press)(void *,AcSlot);
     void *wifi_icon,*bitmap_class;
-    void (*scroll_outline)(void *,AcPoint);
+    void (*add_behind)(void *,void *,void *);
+    void (*native_snap)(void *,void *);
+    void (*current_dot)(void *,int32_t);
     void (*dots)(void *,int32_t);
     void (*invalidate)(void *,int32_t,int32_t);
     void (*list_count)(void *,int32_t);
@@ -143,7 +145,9 @@ int ac_ui_prepare(void) {
     RESOLVE(item_disabled_press,"WidgetsListItem_OnSetOnPressDisableSlot");
     RESOLVE(bitmap_class,"__vmt_ResourcesBitmap");
     RESOLVE(wifi_icon,"BitmapsIc_SystemSet_Wifi");
-    RESOLVE(scroll_outline,"CoreOutline_OnSetScrollOffset");
+    RESOLVE(add_behind,"CoreGroup__AddBehind");
+    RESOLVE(native_snap,"CameraCtrlCameraCtrlPage_UpdateCurrentDot");
+    RESOLVE(current_dot,"CameraCtrlDotStyleScrollBar_OnSetCurrentPage");
     RESOLVE(dots,"CameraCtrlDotStyleScrollBar_OnSetTotalPage");
     RESOLVE(invalidate,"WidgetsVerticalList_InvalidateItems");
     RESOLVE(list_count,"WidgetsVerticalList_OnSetNoOfItems");

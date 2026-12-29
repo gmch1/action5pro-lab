@@ -1,12 +1,12 @@
 # 无线备份使用指南
 
-[下滑入口](screens/control.png) · [第三屏](screens/third.png) · [系统设置入口](screens/settings.png) · [无线备份](screens/backup.png)
+[下滑入口](screens/control.png) · [第二屏 · 设备管理](screens/second.png) · [第三屏 · 存储](screens/third.png) · [系统设置入口](screens/settings.png) · [无线备份](screens/backup.png)
 
 网页示例使用模拟数据。[电脑首页](../camera-web/screens/desktop.png) · [手机首页](../camera-web/screens/phone.png) · [相机控制](../camera-web/screens/camera.png) · [按天选片](../camera-web/screens/media.png)
 
 ## 第一次使用
 
-1. 下滑，向左滑两次到第三屏，点「连接 Wi-Fi」，加入家庭网络。
+1. 下滑，向左滑一次到第二屏，点「连接 Wi-Fi」，加入家庭网络。
 2. 点「备份」旁的「设置」，填写 SMB 地址、共享名、备份文件夹、用户名和密码，点「保存」。也可以点「扫码设置」用手机或电脑填写，见[网页管理](../camera-web/README.md)。
 3. 以后接上电源，停止拍摄，点「备份」即可。第一次保存会测试连接，实际传输完成后才显示「备份完成」。
 
