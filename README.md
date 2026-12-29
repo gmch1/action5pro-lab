@@ -21,6 +21,35 @@ Action 4、其他 Action 型号、Pocket 系列以及其他厂商设备均不在
 - 真实 Wi-Fi 名称、NAS 账号、局域网地址、密钥或个人文件；
 - 本机使用的设备绑定写入工具。
 
+### 界面预览
+
+从相机顶部下滑，向左滑一次即可备份。首次使用时，按屏幕提示连接 Wi-Fi 并设置 NAS。以后只传新增或有变化的文件。
+
+| 快捷备份 · 本地预览 | 备份设置 · 后屏实机截图 |
+| --- | --- |
+| ![待备份数量和立即备份按钮](wireless/camera-gui/screens/preview-quick-new.png) | ![接电备份、完成后动作和素材范围](wireless/camera-gui/screens/backup.png) |
+
+<details>
+<summary>查看竖屏实机截图与 SSH 登录界面（示例数据）</summary>
+
+| 首次设置 | 选择备份目标 | 开启 SSH |
+| --- | --- | --- |
+| ![首次设置](wireless/camera-gui/screens/portrait-first.png) | ![手机扫码或相机设置](wireless/camera-gui/screens/portrait-target.png) | ![SSH 开启前的说明](wireless/camera-gui/screens/portrait-ssh-off.png) |
+
+</details>
+
+**网页管理台**使用模拟数据，点击图片可查看大图。
+
+<table>
+<tr><th>电脑端</th><th>手机端</th></tr>
+<tr>
+<td width="79%"><a href="wireless/camera-web/screens/desktop.png"><img src="wireless/camera-web/screens/desktop.png" alt="电脑端管理台首页"></a></td>
+<td width="21%"><a href="wireless/camera-web/screens/phone.png"><img src="wireless/camera-web/screens/phone.png" alt="手机端管理台首页"></a></td>
+</tr>
+</table>
+
+[更多机身截图与预览](wireless/camera-gui/SCREENS.md) · [相机控制](wireless/camera-web/screens/camera.png) · [素材选择](wireless/camera-web/screens/media.png) · [网页设置](wireless/camera-web/screens/settings.png)
+
 ## 已验证结论
 
 - 设备基于 QCS8550/SM8550 平台，运行定制嵌入式 Linux，而非 Android 用户空间。

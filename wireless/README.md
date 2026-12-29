@@ -4,6 +4,7 @@
 
 - [从机身或浏览器开始](camera-gui/MANAGEMENT.md) · [Wi-Fi](camera-gui/WIFI.md) · [安装、回滚与卸载](camera-backup/deploy/README.md)
 - [后屏插件](camera-gui/README.md) · [Go 备份服务](camera-backup/README.md) · [Next.js 管理台](camera-web/README.md) · [只读观测](device-probe/README.md)
+- [机身截图与预览](camera-gui/SCREENS.md) · [电脑端截图](camera-web/screens/desktop.png) · [手机端截图](camera-web/screens/phone.png)
 - [已验证与未验证清单](device-evidence/README.md)
 
 ## 发布范围
