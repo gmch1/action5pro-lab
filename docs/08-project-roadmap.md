@@ -33,4 +33,6 @@
 3. 实现不依赖当前版本的升级恢复入口，验证断电、卸载中断和版本回滚。
 4. 完成故障验收后再开启自动重挂。现有版本只在服务启动后尝试一次。详见[恢复设计](../wireless/camera-backup/deploy/RECOVERY.md)。
 
+安装工具将优先复用设备端恢复与校验逻辑，评估 USB ADB 安装和仅更新后台时保留 GUI 进程。具体取舍见 [Action Control 部署审查](../wireless/camera-backup/deploy/ACTION_CONTROL_REVIEW.md)。
+
 充电转码仍处于规划阶段。需要先验证编码器、功耗、温控、内存和原片保护。目前没有可启用的转码服务。

@@ -10,6 +10,8 @@
 - 接通外部供电，电量至少 40%，停留在空闲预览。结束拍摄、回放、配对、切网和备份任务。安装过程中后屏 GUI 会重启。当前脚本不能排除所有拍摄竞态。
 - 下文将开发机命令和相机命令分开。开发机从仓库根目录先执行 `cd wireless`，把 `CAMERA_IP` 设为当前已核验的相机地址。需要 Python 3、Go 1.22 或兼容版本、nm、AArch64 Linux GCC 或 [Zig 构建环境](../../camera-gui/README.md#构建与测试)。
 
+**已有其他后屏扩展时先停止安装。** Action Control 与本项目使用同一个原厂图片加载入口，还会涉及同一份启动脚本。请先阅读[共存限制](ACTION_CONTROL_REVIEW.md#两个项目能否共存)。
+
 ## 构建与推送
 
 **开发机，工作目录为 wireless。** 网页资源包已入库。只有修改了网页源码才需要先执行 `(cd camera-web && npm ci && npm run build)`。
