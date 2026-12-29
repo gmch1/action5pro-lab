@@ -48,13 +48,10 @@ static void (*const wifi_keys[])(void *,void *)={
     wifi_key_40,wifi_key_41,wifi_key_42,wifi_key_43,wifi_key_44,wifi_key_45,wifi_key_46,wifi_key_47,wifi_key_48,wifi_key_49,
     wifi_key_50,wifi_key_51,wifi_key_52,wifi_key_53,wifi_key_54,wifi_key_55,wifi_key_56,wifi_key_57,wifi_key_58,wifi_key_59,
 };
+#include "controls.inc"
 static void button(int id,AcRect r,const char *label,uint32_t bg){
     make_hit(r,wifi_keys[id]);box(r,bg);
     make_text(panel,r,label,bg==gold?0xff101010:white);
-}
-static void heading(const char *title){
-    button(0,(AcRect){14,6,126,60},"返回",gray);
-    make_text(panel,(AcRect){130,4,574,64},title,white);
 }
 static int working(void){
     return !strcmp(networks.state,"working")||!strcmp(networks.state,"scanning");
@@ -76,12 +73,15 @@ static const char *message(void){
     return "未连接";
 }
 static void show_list(void){
-    button(0,(AcRect){14,6,126,60},"返回",gray);
-    make_text(panel,(AcRect){130,4,580,64},"Wi-Fi 网络管理",white);
+    navigation("Wi-Fi");
 
-    button(1,(AcRect){584,6,698,60},working()?"取消":"刷新",working()?gray:gold);
-    button(2,(AcRect){16,70,223,119},"可用网络",tab?gray:gold);
-    button(3,(AcRect){234,70,441,119},"已保存",tab?gold:gray);
+    action_button(1,(AcRect){584,6,698,60},working()?"取消":"刷新",gray);
+    for(int i=0;i<2;i++){
+        int x=16+i*193;
+        AcRect t={x,68,x+178,119};
+        make_hit(t,wifi_keys[2+i]);make_text(panel,t,i?"已保存":"可用网络",tab==i?gold:muted);
+        if(tab==i)box((AcRect){x+50,114,x+128,117},gold);
+    }
     int total=0;
     for(int i=0;i<networks.count;i++)if(networks.rows[i].flags&(tab?SAVED:SEEN))total++;
     int pages=total?(total+2)/3:1;
@@ -89,7 +89,7 @@ static void show_list(void){
     char text[72];
     snprintf(text,sizeof(text),"%d / %d",page_index+1,pages);
     if(!strcmp(networks.mode,"sta")&&!working()&&strcmp(networks.state,"offline"))
-        button(9,(AcRect){452,70,698,119},"恢复 Mimo 热点",gray);
+        action_button(9,(AcRect){463,70,698,119},prompt==9?"确认断开 Wi-Fi":"恢复 Mimo 热点",prompt==9?gold:gray);
     else make_text(panel,(AcRect){452,68,698,119},text,0xffc4c4c4);
     memset(displayed,0,sizeof displayed);
     int k=0;
@@ -102,24 +102,23 @@ static void show_list(void){
         int y=128+slot*68;
         AcRect r={16,y,696,y+62};
         make_hit(r,wifi_keys[4+slot]);box(r,0xff282828);
-        make_text(panel,(AcRect){22,y,389,y+62},row.name,white);
+        void *name=make_text(panel,(AcRect){35,y,416,y+62},row.name,white);ew.text_alignment(name,0x11);
         if(row.flags&CURRENT)strcpy(text,"已连接");
         else if(row.flags&SAVED)strcpy(text,"已保存");
         else if(row.flags&PSK)strcpy(text,row.freq>=4900?"5 GHz":"2.4 GHz");
         else strcpy(text,"不支持");
-        make_text(panel,(AcRect){392,y,534,y+62},text,row.flags&CURRENT?0xff84da68:gold);
-        if(row.db)snprintf(text,sizeof(text),"%d dBm",row.db);else strcpy(text,"--");
-        make_text(panel,(AcRect){536,y,694,y+62},text,0xffdadada);
+        caption((AcRect){420,y,642,y+62},text,row.flags&CURRENT?active:muted,0x14);
+        chevron(667,y+30,muted);
     }
     if(!total)make_text(panel,(AcRect){20,155,692,278},tab?"没有已保存的网络":"请刷新网络列表",white);
-    button(7,(AcRect){16,338,150,394},"上一页",gray);
-    button(8,(AcRect){562,338,696,394},"下一页",gray);
+    if(page_index)action_button(7,(AcRect){16,338,150,394},"上一页",gray);
+    if(page_index+1<pages)action_button(8,(AcRect){562,338,696,394},"下一页",gray);
     if(!strcmp(networks.mode,"off") && !working() && strcmp(networks.state,"offline"))
-        button(9,(AcRect){158,338,554,394},"开启相机热点",gray);
+        button(9,(AcRect){158,338,554,394},prompt==9?"确认开启":"开启相机热点",gray);
     else make_text(panel,(AcRect){151,338,561,394},message(),0xffdddddd);
 }
 static void show_details(void){
-    heading(selected.name);
+    navigation(selected.name);
     char line[112];unsigned flags=selected.flags;
     if(selected.freq)snprintf(line,sizeof(line),"%s    %s    %d dBm",
         flags&CURRENT?networks.ip:"未连接",selected.freq>=4900?"5 GHz":"2.4 GHz",selected.db);
@@ -193,35 +192,48 @@ static void show_keys(void){
 #include "tools.inc"
 #include "portrait.inc"
 static void show_ssh(void){
-    if(portrait)portrait_header("SSH");else heading("SSH");
+    int w=portrait?400:712;
     int ready=!strcmp(networks.mode,"ssh")&&networks.count==1;
     int enabled=ready&&!strcmp(networks.state,"on");
-    char line[96];
-    char remaining[64];
-    snprintf(remaining,sizeof remaining,"SSH 已开启    剩余 %d 分钟",networks.rows[0].db);
-    const char *state=enabled?remaining:"SSH 2222 已关闭";
-    if(!ready||working())state="正在检查";
-    else if(!strcmp(networks.state,"missing"))state="请先安装 SSH";
-    else if(!strcmp(networks.state,"network"))state="请先连接 Wi-Fi";
-    else if(!strcmp(networks.state,"busy"))state="相机正在使用，请稍后重试";
-    else if(!strcmp(networks.state,"failed"))state="开启失败，请重试";
-    else if(!strcmp(networks.state,"occupied"))state="2222 已在使用";
-    make_text(panel,portrait?(AcRect){10,140,390,211}:(AcRect){12,78,700,133},state,enabled?0xff87dc72:white);
-    box(portrait?(AcRect){12,237,388,331}:(AcRect){28,143,684,208},gray);
-    if(ready&&strcmp(networks.ip,"-"))snprintf(line,sizeof line,"ssh -p %d root@%s",networks.rows[0].freq,networks.ip);
-    else strcpy(line,"Wi-Fi  --");
-    make_text(panel,portrait?(AcRect){12,237,388,331}:(AcRect){28,143,684,208},line,white);
-    int codes=enabled&&networks.rows[0].flags;
-    if(codes&&networks.rows[0].flags==1)snprintf(line,sizeof line,"密码  %.6s    3 分钟内有效",networks.rows[0].name);
-    else if(codes)strcpy(line,"密码已失效");
-    else if(enabled)strcpy(line,"仅限已设置的设备");
-    else strcpy(line,"开启 30 分钟");
-    if(codes){
-        button(13,portrait?(AcRect){12,459,388,540}:(AcRect){28,293,345,377},"换密码",gray);
+    int online=ready&&strcmp(networks.ip,"-")&&strcmp(networks.state,"network");
+    int missing=ready&&!strcmp(networks.state,"missing");
+    navigation(enabled?"SSH 已开启":"SSH");
+    if(!ready||working()){
+        make_text(panel,(AcRect){0,135,w,265},"请稍候",muted);return;
     }
-    make_text(panel,portrait?(AcRect){10,358,390,456}:(AcRect){12,222,700,276},line,0xffcecece);
-    const char *title=enabled?(prompt==10?"确认关闭":"关闭 SSH"):(prompt==11?"确认开启":"开启 SSH");
-    button(9,portrait?(AcRect){12,552,388,652}:codes?(AcRect){367,293,684,377}:(AcRect){134,293,578,377},!ready||working()?"请稍候":title,ready&&!working()?gold:gray);
+    if(!enabled){
+        int mid=portrait?190:121;
+        rounded((AcRect){w/2-41,mid-35,w/2+41,mid+35},gray);
+        terminal(w/2,mid,white);
+        const char *hint="允许电脑登录相机";
+        if(missing)hint="相机未安装 SSH";
+        else if(!strcmp(networks.state,"busy"))hint="相机正在使用，请稍后重试";
+        else if(!strcmp(networks.state,"failed"))hint="开启失败，请重试";
+        else if(!strcmp(networks.state,"occupied"))hint="端口 2222 已在使用";
+        else if(!online)hint="请先连接 Wi-Fi";
+        make_text(panel,(AcRect){6,mid+44,w-6,mid+100},hint,white);
+        if(!missing){
+            caption((AcRect){6,mid+97,w-6,mid+144},"仅限同一网络，30 分钟后自动关闭",muted,0x12);
+            action_button(9,portrait?(AcRect){18,560,382,661}:(AcRect){105,288,607,378},online?"开启 SSH":"连接 Wi-Fi",gold);
+        }
+        return;
+    }
+    char line[96];
+    WifiRow *r=networks.rows;
+    snprintf(line,sizeof line,"剩余 %d 分钟",r->db);
+    if(!portrait)caption((AcRect){506,0,698,68},line,active,0x14);
+    else caption((AcRect){0,63,w,107},line,active,0x12);
+    caption((AcRect){0,portrait?118:74,w,portrait?170:115},"在电脑终端输入",muted,0x12);
+    snprintf(line,sizeof line,"ssh -p %d root@%s",r->freq,networks.ip);
+    make_text(panel,(AcRect){6,portrait?173:118,w-6,portrait?246:173},line,white);
+    int y=portrait?282:182;
+    if(r->flags==1){
+        caption((AcRect){0,y,w,y+40},"一次性密码    3 分钟内有效",muted,0x12);
+        void *pin=make_text(panel,(AcRect){0,y+38,w,y+102},r->name,gold);
+        ew.text_font(pin,ew.load_resource(ew.large_font,ew.font_class));
+    }else caption((AcRect){8,y,w-8,y+84},r->flags?"密码已失效，可用密钥登录":"仅支持密钥登录",muted,0x12);
+    if(r->flags)action_button(13,portrait?(AcRect){16,451,384,542}:(AcRect){28,297,346,378},r->flags==1?"换密码":"生成密码",gray);
+    action_button(9,portrait?(AcRect){16,556,384,647}:r->flags?(AcRect){366,297,684,378}:(AcRect){134,297,578,378},prompt==10?"确认关闭":"关闭 SSH",gray);
 }
 static void paint_wifi(void){
     if(wifi_group)ew.remove(panel,wifi_group);
@@ -248,9 +260,14 @@ static void wifi_input(int n){
 
         if(n==13&&!strcmp(networks.state,"on")&&networks.rows[0].flags){ssh_request(2);prompt=0;return;}
         if(n!=9||strcmp(networks.mode,"ssh")||working())return;
-        int action=!strcmp(networks.state,"on")?10:11;
-        if(prompt!=action||ew.ticks()-prompt_start>=8000){prompt=action;prompt_start=ew.ticks();return;}
-        if(ew.ticks()-prompt_start>=400 && ssh_request(action==11))prompt=0;
+        if(strcmp(networks.state,"on")){
+            if(!strcmp(networks.ip,"-")||!strcmp(networks.state,"network")){
+                memset(&networks,0,sizeof networks);screen=LIST;wifi_visible=1;wifi_request("scan","","");
+            }else ssh_request(1);
+            prompt=0;return;
+        }
+        if(prompt!=10||ew.ticks()-prompt_start>=8000){prompt=10;prompt_start=ew.ticks();return;}
+        if(ew.ticks()-prompt_start>=400 && ssh_request(0))prompt=0;
         return;
     }
 
@@ -279,7 +296,14 @@ static void wifi_input(int n){
     }
     if(n==1||n==13){wifi_request(working()?"cancel":"scan","","");return;}
     if(screen==LIST){
-        if(n==9&&!working())wifi_request("ap","","");
+        if(n==9&&!working()){
+            if(prompt!=9){prompt=9;prompt_start=ew.ticks();return;}
+            if(ew.ticks()-prompt_start>=400&&ew.ticks()-prompt_start<8000){
+                prompt=0;wifi_request("ap","","");
+            }
+            return;
+        }
+        prompt=0;
         if(n==2||n==3){tab=n-2;page_index=0;}
         if(n==7&&page_index)page_index--;
         if(n==8)page_index++;

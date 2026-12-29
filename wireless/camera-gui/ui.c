@@ -56,7 +56,8 @@ static struct {
     void (*item_number)(void *,int32_t);
     void (*item_press)(void *,AcSlot);
     void (*item_disabled_press)(void *,AcSlot);
-    void *wifi_icon,*bitmap_class;
+    void *wifi_icon,*bitmap_class,*image_class,*small_font,*large_font,*back_icon;
+    void (*image_bitmap)(void *,void *);
     void (*add_behind)(void *,void *,void *);
     void (*native_snap)(void *,void *);
     void (*current_dot)(void *,int32_t);
@@ -152,6 +153,11 @@ int ac_ui_prepare(void) {
     RESOLVE(item_press,"WidgetsListItem_OnSetOnPressSlot");
     RESOLVE(item_disabled_press,"WidgetsListItem_OnSetOnPressDisableSlot");
     RESOLVE(bitmap_class,"__vmt_ResourcesBitmap");
+    RESOLVE(small_font,"FontsSize28ZH");
+    RESOLVE(large_font,"FontsSize44ZH");
+    RESOLVE(image_class,"__vmt_ViewsImage");
+    RESOLVE(image_bitmap,"ViewsImage_OnSetBitmap");
+    RESOLVE(back_icon,"BitmapsIc_General_Back");
     RESOLVE(wifi_icon,"BitmapsIc_SystemSet_Wifi");
     RESOLVE(add_behind,"CoreGroup__AddBehind");
     RESOLVE(native_snap,"CameraCtrlCameraCtrlPage_UpdateCurrentDot");

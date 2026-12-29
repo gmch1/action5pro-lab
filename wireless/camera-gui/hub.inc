@@ -1,6 +1,6 @@
 // The settings menu and the automatic countdown share the local status feed.
 static uint64_t shown_job;
-static unsigned shown_op;
+static int shown_op;
 static void enter_hub(void){
     reset_fields();clear_password();
     memset(&networks,0,sizeof networks);
@@ -63,22 +63,22 @@ static int can_start(unsigned flags,int prefs){
 static void settings_row(int id,int i,const char *name,const char *value){
     int w=portrait?400:712,h=portrait?144:74,y=72+i*(h+7);
     AcRect r={12,y,w-12,y+h};
-    make_hit(r,wifi_keys[id]);box(r,0xff252525);
-    make_text(panel,(AcRect){16,y,portrait?222:280,y+h},name,white);
-    make_text(panel,(AcRect){portrait?220:400,y,w-38,y+h},value,0xffcecece);
-    for(int j=0;j<6;j++){
-        int x=w-32-j*2,m=y+h/2;
-        box((AcRect){x,m+j*2-1,x+4,m+j*2+3},0xff929292);
-        box((AcRect){x,m-j*2-1,x+4,m-j*2+3},0xff929292);
+    make_hit(r,wifi_keys[id]);box(r,surface);
+    void *name_label=make_text(panel,(AcRect){34,y,w-180,y+h},name,white);
+    ew.text_alignment(name_label,0x11);
+    if(section==POLICY&&id!=6){
+        toggle(w-72,y+h/2,!strcmp(value,"开")||!strcmp(value,"是"));return;
     }
+    caption((AcRect){w-183,y,w-59,y+h},value,muted,0x14);
+    chevron(w-35,y+h/2,muted);
 }
 static void show_config(unsigned f,int p,int ready){
     int w=portrait?400:712;
-    button(0,(AcRect){12,6,108,62},"返回",gray);
+
     const char *title=section==POLICY?"备份设置":section==TARGET?"备份目标":"Wi-Fi / NAS";
     if((running(ac_status.job&255)&&section!=TARGET)||!strcmp(networks.state,"busy"))title="请稍后再试";
     if(!strcmp(networks.state,"failed")||!strcmp(networks.state,"invalid"))title="保存失败";
-    make_text(panel,(AcRect){108,5,w-76,63},title,white);
+    navigation(title);
     if(!ready){
         make_text(panel,(AcRect){10,120,w-10,260},!strcmp(networks.state,"offline")?"服务未连接":"正在检查",white);
         return;
@@ -95,7 +95,7 @@ static void show_config(unsigned f,int p,int ready){
         if(await_setup&&(p&TESTING)){
             make_text(panel,(AcRect){8,122,w-8,236},"正在测试连接",white);return;
         }
-        const char *msg=!online?"先连接 Wi-Fi":trust?"允许在此网络备份？":f&HAS_NAS?"已设置备份目标":"设置保存位置";
+        const char *msg=!online?"先连接 Wi-Fi":trust?"允许在此网络备份？":"选择设置方式";
         const char *hint=!online?"连接 NAS 所在的网络":trust?networks.rows[0].name:"手机和相机连接同一网络";
         if(await_setup&&(p&TEST_DONE)){
             unsigned phase=ac_status.job&255;
@@ -110,9 +110,9 @@ static void show_config(unsigned f,int p,int ready){
         }
         int y=portrait?300:218;
         make_text(panel,(AcRect){8,88,w-8,148},msg,white);
-        make_text(panel,(AcRect){8,146,w-8,207},hint,0xffcecece);
-        button(9,(AcRect){24,y,w-24,y+76},working()||(f&8)?"请稍候":!online?"连接 Wi-Fi":trust?"允许备份":"手机扫码设置",gold);
-        if(online&&!trust&&!(p&WEB_ONLY))button(10,(AcRect){24,y+86,w-24,y+162},"在相机上设置",gray);
+        caption((AcRect){8,146,w-8,207},hint,muted,0x12);
+        action_button(9,(AcRect){24,y,w-24,y+76},working()||(f&8)?"请稍候":!online?"连接 Wi-Fi":trust?"允许备份":"手机扫码设置",gold);
+        if(online&&!trust&&!(p&WEB_ONLY))action_button(10,(AcRect){24,y+86,w-24,y+162},"在相机上设置",gray);
         return;
     }
     settings_row(2,0,"无线网络",f&WLAN_ON?"已连接":f&AP_ON?"相机热点":"未连接");
@@ -189,7 +189,7 @@ static void hub_input(int n){
         memset(&networks,0,sizeof networks);screen=LIST;wifi_visible=1;prompt=0;wifi_request("scan","","");return;
     }
     if(n==3){
-        screen=SSH_VIEW;wifi_visible=3;prompt=f&SSH_ON?10:11;prompt_start=ew.ticks();return;
+        screen=SSH_VIEW;wifi_visible=3;prompt=0;return;
     }
     if(n==10){
         reset_fields();memset(&networks,0,sizeof networks);

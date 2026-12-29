@@ -75,6 +75,9 @@ func (c *controller) sshReply(now time.Time) string {
 		x.state = "off"
 	}
 	ip := c.wifi.ip
+	if c.wifi.mode != "sta" {
+		ip = "-"
+	}
 	if x.ip != "" {
 		ip = x.ip
 	}

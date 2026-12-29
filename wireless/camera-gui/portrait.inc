@@ -28,7 +28,7 @@ static void portrait_list(void){
         make_text(panel,(AcRect){14,y+48,386,y+98},r.flags&CURRENT?"已连接":r.flags&SAVED?"已保存":!(r.flags&PSK)?"不支持":r.freq>=4900?"5 GHz":"2.4 GHz",gold);
     }
     make_text(panel,(AcRect){10,497,390,549},message(),white);
-    if(!working()&&(!strcmp(networks.mode,"sta")||!strcmp(networks.mode,"off")))button(9,(AcRect){10,550,390,610},"恢复 Mimo 热点",gray);
+    if(!working()&&(!strcmp(networks.mode,"sta")||!strcmp(networks.mode,"off")))button(9,(AcRect){10,550,390,610},prompt==9?"确认断开 Wi-Fi":"恢复 Mimo 热点",prompt==9?gold:gray);
     button(7,(AcRect){10,629,193,699},"上一页",gray);
     button(8,(AcRect){206,629,390,699},"下一页",gray);
 }

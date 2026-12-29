@@ -6,14 +6,14 @@
 
 家庭联网可先通过独立的[Wi-Fi 网络管理](WIFI.md)页面操作。该页面不依赖 NAS 配置或手机扫码。
 
-1. 从预览顶部下滑，左滑一次。首次使用点「设置备份」。如果还没有联网，先连接 NAS 所在的 Wi-Fi。屏幕询问是否允许备份时，请核对网络名。
+1. 从预览顶部下滑，左滑一次。首次使用点「设置备份」。如果还没有联网，点「连接 Wi-Fi」加入 NAS 所在的网络。屏幕询问是否允许备份时，请核对网络名。
 2. 选择「手机扫码设置」或「在相机上设置」。填写 NAS 地址、共享名、文件夹、用户名和密码。保存后相机会测试连接，成功后才会使用新目标。
-3. 日常备份只需在第二屏点「立即备份」。传输中点大卡片暂停，暂停后可继续。退出页面不会中断传输。没有新文件时，点「检查并备份」会重新扫描并上传新发现的素材。
+3. 日常备份只需在第二屏点「立即备份」。传输中可以点「暂停」或「继续备份」。退出页面不会中断传输。没有新文件时只显示状态。
 4. 要修改配置，打开「系统设置」，点「无线麦克风」下方的「Wi-Fi / NAS」。在「备份目标」中修改地址或扫码，进入「备份设置」调整接电自动备份、完成后的动作、照片、预览和录音。
 
-[首次使用](screens/first-use.png) · [设置保存位置](screens/setup.png) · [设置菜单](screens/home.png)
+[首次使用](screens/first-use.png) · [设置保存位置](screens/preview-target.png) · [设置菜单](screens/home.png)
 
-[第二屏 · 快捷备份](screens/second.png) · [第三屏 · 存储](screens/third.png) · [系统设置入口](screens/settings.png) · [备份设置](screens/backup.png)
+[第二屏 · 快捷备份](SCREENS.md) · [第三屏 · 存储](screens/third.png) · [系统设置入口](screens/settings.png) · [备份设置](screens/backup.png)
 
 横屏流程已实机测试。竖屏布局已实现，实际旋转和竖屏触控未验证。
 
@@ -29,6 +29,8 @@
 python3 -m venv artifacts/gui/env
 artifacts/gui/env/bin/python -m pip install ziglang==0.14.1
 sh camera-gui/build.sh
+gcc -std=c11 -Wall -Wextra -Werror -pthread camera-gui/test_controls.c camera-gui/wifi.c -ldl -o artifacts/gui/test-controls
+artifacts/gui/test-controls
 (cd camera-backup && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags '-s -w' -o ../artifacts/gui/camerad ./cmd/camerad)
 python3 -B -m unittest discover -s camera-backup -v
 python3 -B -m unittest discover -s camera-gui -v
