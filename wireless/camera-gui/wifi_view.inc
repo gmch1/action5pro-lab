@@ -1,11 +1,11 @@
 // Included by ui.c to keep all EW access on the registered UI thread.
-enum {LIST,DETAIL,KEYS,TOOLS,FORM,FILES,SSH_VIEW,HUB,BACKUP,SCOPE};
-static int editor=-1,tool_prompt=-1;
+enum {LIST,DETAIL,KEYS,FORM,SSH_VIEW,HUB};
+static int editor=-1,form_ready;
 static char fields[5][64];
 static void reset_fields(void){
     volatile char *v=(volatile char *)fields;
     for(unsigned i=0;i<sizeof(fields);i++)v[i]=0;
-    editor=-1;tool_prompt=-1;media_page=0;
+    editor=-1;form_ready=0;
 }
 static WifiList networks;
 static WifiRow selected, displayed[3];
@@ -77,8 +77,8 @@ static const char *message(void){
 }
 static void show_list(void){
     button(0,(AcRect){14,6,126,60},"返回",gray);
-    make_text(panel,(AcRect){130,4,428,64},"Wi-Fi 网络管理",white);
-    button(12,(AcRect){444,6,570,60},"SSH",gray);
+    make_text(panel,(AcRect){130,4,580,64},"Wi-Fi 网络管理",white);
+
     button(1,(AcRect){584,6,698,60},working()?"取消":"刷新",working()?gray:gold);
     button(2,(AcRect){16,70,223,119},"可用网络",tab?gray:gold);
     button(3,(AcRect){234,70,441,119},"已保存",tab?gold:gray);
@@ -188,7 +188,7 @@ static void show_keys(void){
     button(19,(AcRect){498,336,702,394},symbols?"ABC":"#+=",gray);
 }
 
-static void leave_tools(void);
+
 #include "hub.inc"
 #include "tools.inc"
 #include "portrait.inc"
@@ -236,17 +236,16 @@ static void paint_wifi(void){
 static void wifi_input(int n){
     wifi_dirty=1;
     if(wifi_visible==4){hub_input(n);return;}
-    if(n==0&&((screen==LIST&&from_hub)||(screen==SSH_VIEW&&quick_ssh))){enter_hub();return;}
-    if(n==0&&((screen==FILES&&quick_files)||(screen==TOOLS&&from_hub&&back_page==SCOPE))){enter_hub();screen=SCOPE;return;}
+    if(n==0&&(screen==LIST||screen==SSH_VIEW)){enter_hub();return;}
     if(screen==SSH_VIEW){
-        if(n==0){screen=LIST;wifi_visible=1;prompt=0;memset(&networks,0,sizeof networks);return;}
+
         if(n!=9||strcmp(networks.mode,"ssh")||working())return;
         int action=!strcmp(networks.state,"on")?10:11;
         if(prompt!=action||ew.ticks()-prompt_start>=8000){prompt=action;prompt_start=ew.ticks();return;}
         if(ew.ticks()-prompt_start>=400 && ssh_request(action==11))prompt=0;
         return;
     }
-    if(screen==LIST&&n==12){screen=SSH_VIEW;wifi_visible=3;prompt=0;return;}
+
     if(wifi_visible==2 && screen!=KEYS){tool_input(n);return;}
     if(n==0){
         if(editor>=0){screen=FORM;editor=-1;clear_password();return;}
@@ -299,12 +298,11 @@ static void wifi_input(int n){
 static void wifi_tick(int32_t *changed){
     if(choice>=0){int n=choice;choice=-1;wifi_input(n);}
     if(!wifi_visible){if(changed)*changed=1;return;}
-    if(tool_prompt>=0&&ew.ticks()-prompt_start>=8000){tool_prompt=-1;wifi_dirty=1;}
-    if(wifi_visible==4&&running(ac_status.job&255)){back_page=screen;leave_tools();*changed=1;return;}
-    if(wifi_visible==2&&(!strcmp(networks.state,"accepted")||running(ac_status.job&255))){leave_tools();*changed=1;return;}
+    if(screen==HUB&&((shown_job&255)!=(ac_status.job&255)||shown_op!=ac_status.operation))wifi_dirty=1;
     if(prompt&&ew.ticks()-prompt_start>8000){prompt=0;wifi_dirty=1;}
     static uint32_t last;
     if(!wifi_dirty && ew.ticks()-last<120)return;
+    if(screen==HUB&&shown_job!=ac_status.job)wifi_dirty=1;
     last=ew.ticks();
     WifiList next;
     if(wifi_snapshot(&next) &&
@@ -318,23 +316,18 @@ static void wifi_tick(int32_t *changed){
                 next.rows[i].db=networks.rows[i].db;
         if(!wifi_dirty && !memcmp(&next,&networks,sizeof next))return;
         networks=next;
+        if(screen==FORM&&!strcmp(next.mode,"nas")){
+            if(!strcmp(next.state,"accepted")){enter_hub();}
+            else if(!form_ready&&next.count>=4){
+                for(int i=0;i<4;i++)if(strcmp(next.rows[i].name,"-"))strcpy(fields[i],next.rows[i].name);
+                if(!fields[2][0])strcpy(fields[2],"Action5Pro");
+                form_ready=1;
+            }
+        }
         if(screen==DETAIL){
             for(int i=0;i<next.count;i++)if(!strcmp(selected.name,next.rows[i].name)){selected=next.rows[i];break;}
         }
         if(screen!=KEYS)wifi_dirty=1;
     }
     if(wifi_dirty&&!close_pending){paint_wifi();if(changed)*changed=1;}
-}
-
-static void tools_slot(void *self,void *sender){
-    (void)sender;
-    if(self!=panel||in_history||wifi_visible||pair_view||running(ac_status.job&255)||ac_status.operation)return;
-    wifi_reset();screen=TOOLS;wifi_visible=2;confirm=0;
-    paint_wifi();
-}
-
-static void hub_reset(void){from_hub=quick_ssh=quick_files=return_hub=0;back_page=HUB;}
-static void back_to_hub(void){
-    if(!from_hub){close_pending=1;return;}
-    enter_hub();screen=back_page;paint_wifi();
 }

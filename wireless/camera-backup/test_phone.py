@@ -109,7 +109,7 @@ class ConsoleTests(unittest.TestCase):
             expect(page.locator('.stop')).to_be_hidden()
             for width in (320,390,768,1024,1440):
                 page.set_viewport_size(dict(width=width,height=900))
-                for tab in (0,2,3,5,1,4):
+                for tab in (0,2,3,1,4):
                     page.locator('nav button').nth(tab).click()
                     if tab==1:
                         page.locator('#files input').first.wait_for()
@@ -129,12 +129,11 @@ class ConsoleTests(unittest.TestCase):
             page.fill('[name=WiFiKey]', 'sample-only')
             page.uncheck('[name=Switch]')
             self.assertEqual(page.locator('[name=Dashcam],[name=SD]').count(),0)
-            page.check('[name=KeepBoth]')
+            self.assertEqual(page.locator('[name=KeepBoth],[name=DateFolder],[name=Device],[name=Project]').count(),0)
             page.select_option('[name=Days]', '7')
             page.locator('#save').click()
             expect(page.get_by_role('status')).to_contain_text('已提交')
             self.assertEqual(posts[0]['Days'],7)
-            self.assertTrue(posts[0]['KeepBoth'])
             self.assertNotIn('WiFiKey',posts[0])
             self.assertEqual(page.locator('input').count(),0)
             self.assertFalse(errors,errors)

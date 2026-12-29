@@ -57,6 +57,7 @@ func (m *meter) sample(now time.Time, p archive.Progress, d *dashboard) {
 }
 
 type cache struct {
+	Flat            bool
 	Issues          map[string]string
 	Revision        string
 	Stamps          map[string]bool
@@ -77,7 +78,7 @@ func (c *controller) loadDashboard() {
 	}
 	var x cache
 	b, e := os.ReadFile(filepath.Join(c.dir, "index.json"))
-	if e == nil && len(b) < 4<<20 && json.Unmarshal(b, &x) == nil && x.Revision == c.cfg.Revision {
+	if e == nil && len(b) < 4<<20 && json.Unmarshal(b, &x) == nil && x.Flat && x.Revision == c.cfg.Revision {
 		c.index = x.Stamps
 		c.issues = x.Issues
 		c.dash.Free = x.Free
@@ -85,7 +86,6 @@ func (c *controller) loadDashboard() {
 	}
 }
 func (c *controller) finishRecord(phase string) error {
-	c.groups = nil
 	c.last.totals = c.dash.totals
 	c.last.Duration = max(0, c.last.At-c.last.Started)
 	if phase == "empty" && !fullAudit(c.trigger) {
@@ -161,7 +161,7 @@ func (c *controller) finishRecord(phase string) error {
 			c.dash.Files = len(c.catalog)
 		}
 		if len(c.index) <= 80000 {
-			if save(filepath.Join(c.dir, "index.json"), cache{c.issues, c.cfg.Revision, c.index, c.dash.Free, c.dash.LastCheck}) != nil {
+			if save(filepath.Join(c.dir, "index.json"), cache{true, c.issues, c.cfg.Revision, c.index, c.dash.Free, c.dash.LastCheck}) != nil {
 				return errJournal
 			}
 		}
@@ -214,7 +214,6 @@ func (c *controller) refresh(ctx context.Context) {
 	if c.cfg.Revision != cfg.Revision || c.last.ID != priorID || c.cancel != nil {
 		return
 	}
-	c.groups = nil
 	c.dash.Scanned = e == nil
 	if e != nil {
 		c.catalog = nil
@@ -253,7 +252,7 @@ func options(s Settings) archive.Options {
 	if s.Days > 0 {
 		since = time.Now().Add(-time.Duration(s.Days) * 24 * time.Hour)
 	}
-	return archive.Options{Dashcam: true, MBps: s.MBps, Since: since, DateFolder: s.DateFolder, Photos: s.Photos, Sidecars: s.Sidecars, KeepBoth: s.KeepBoth}
+	return archive.Options{Flat: true, Dashcam: true, MBps: s.MBps, Since: since, Photos: s.Photos, Sidecars: s.Sidecars, KeepBoth: true}
 }
 
 func retryable(phase string) bool {

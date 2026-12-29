@@ -4,7 +4,6 @@ import {
   LayoutDashboard,
   Images,
   Wifi,
-  History,
   Settings,
   Clock3,
   Languages,
@@ -14,7 +13,7 @@ import {
   LogOut,
 } from "lucide-react";
 import { App, clock, busy, paused, wait, describe } from "../components/shared";
-import { Home, CameraPage, Records } from "../components/Dashboard";
+import { Home, CameraPage } from "../components/Dashboard";
 import { Library } from "../components/Library";
 import { Config, Network } from "../components/Settings";
 import CameraArt from "../components/CameraArt";
@@ -25,7 +24,6 @@ const pages = [
   ["相机", "Camera", Camera, CameraPage],
   ["网络", "Network", Wifi, Network],
   ["设置", "Settings", Settings, Config],
-  ["记录", "History", History, Records],
 ];
 function Brand() {
   return (
@@ -61,7 +59,6 @@ export default function Console() {
   const [saved, setSaved] = useState({}),
     [form, setForm] = useState({}),
     [live, setLive] = useState({}),
-    [history, setHistory] = useState([]),
     [picked, setPicked] = useState(new Set());
   function go(i, audit = false) {
     setTab(i);
@@ -77,7 +74,6 @@ export default function Console() {
     last.current = null;
     setSaved({});
     setForm({});
-    setHistory([]);
     setLive({});
     setPicked(new Set());
     setPin("");
@@ -127,7 +123,7 @@ export default function Console() {
         throw Error(
           r.status === 429
             ? t(
-                "配对码已用过或失效，请在相机上重新打开「扫码管理」。",
+                "配对码已用过或失效，请在相机上重新打开「扫码设置」。",
                 "Open pairing on the camera for a new code.",
               )
             : t(
@@ -219,20 +215,9 @@ export default function Console() {
         ),
       );
     }
-    const prev = last.current;
     last.current = v;
     setLive(v);
     setOnline(true);
-    if (
-      prev &&
-      (prev.Phase !== v.Phase || prev.ControlKey !== v.ControlKey) &&
-      !busy(v)
-    )
-      await reloadHistory();
-  }
-  async function reloadHistory() {
-    const o = await request("/overview");
-    if (auth.current) setHistory(o.History || []);
   }
   async function start(token) {
     auth.current = token;
@@ -252,7 +237,6 @@ export default function Console() {
       setSeconds(o.Remaining);
       setSaved(s);
       setForm({ ...s, Path: s.Path || "Action5Pro" });
-      setHistory(o.History || []);
       setLive(v);
       go(s.Host ? 0 : 4);
       setStage("ready");
@@ -291,7 +275,7 @@ export default function Console() {
       if (n <= 0)
         return close(
           t(
-            "配对已到期。请在相机上重新打开「扫码管理」。",
+            "配对已到期。请在相机上重新打开「扫码设置」。",
             "Pairing expired. Open pairing on the camera again.",
           ),
         );
@@ -397,8 +381,8 @@ export default function Console() {
             >
               <p>
                 {t(
-                  "在相机上打开「Wi-Fi / NAS → 扫码管理」，输入后屏上的 8 位配对码。",
-                  "Open Wi-Fi / NAS → Pair on the camera. Enter the 8-digit code shown on its screen.",
+                  "在相机上点备份旁的「设置 → 扫码设置」，输入后屏上的 8 位配对码。",
+                  "Choose Settings next to Backup, then Pair on the camera. Enter the 8-digit code shown on its screen.",
                 )}
               </p>
               <input
@@ -440,7 +424,6 @@ export default function Console() {
     saved,
     form,
     setForm,
-    history,
     seconds,
     picked,
     setPicked,

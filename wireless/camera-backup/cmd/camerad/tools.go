@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
-	"path/filepath"
-	"strconv"
 	"strings"
 	"unicode/utf8"
 )
@@ -17,13 +15,9 @@ func (c *controller) toolsCommand(ctx context.Context, line string) string {
 		return "W1 nas - invalid\n.\n"
 	}
 	switch args[1] {
-	case "home", "auto-on", "auto-off":
-		return c.hub(ctx, args[1])
+	case "home":
+		return c.hub(ctx)
 	}
-	if c.groups == nil {
-		c.groups = groupMedia(c.catalog)
-	}
-	groups := c.groups
 	state := "idle"
 	switch args[1] {
 	case "setup":
@@ -52,30 +46,11 @@ func (c *controller) toolsCommand(ctx context.Context, line string) string {
 			s.SSID = c.wifi.current.name
 		}
 		merged, e := merge(c.cfg.Settings, s)
-		if e != nil {
+		if c.cfg.denied(s.SSID) {
+			state = "denied"
+		} else if e != nil {
 			state = "invalid"
 		} else if !c.begin(ctx, "configure", 0, &merged) {
-			state = "busy"
-		} else {
-			state = "accepted"
-		}
-	case "speed", "discover":
-		if _, ok := c.perform(ctx, request{Action: args[1]}); !ok {
-			state = "busy"
-		}
-	case "one":
-		if len(args) != 3 {
-			state = "invalid"
-			break
-		}
-		var keys []string
-		for _, g := range groups {
-			if g.ID == args[2] {
-				keys = g.Keys
-				break
-			}
-		}
-		if _, ok := c.perform(ctx, request{Action: "selected", Keys: keys}); !ok {
 			state = "busy"
 		} else {
 			state = "accepted"
@@ -85,14 +60,11 @@ func (c *controller) toolsCommand(ctx context.Context, line string) string {
 		state = "invalid"
 	}
 	c.refreshWifi(ctx)
-	if state == "idle" && c.report.Message != "" {
-		state = c.report.Message
-	}
-	if strings.ContainsAny(state, " \t\n") || len(state) > 22 {
-		state = "idle"
+	if c.cfg.Protocol != "" || len(c.cfg.Path) > 63 || len(c.cfg.User) > 63 || len(c.cfg.Share) > 63 {
+		state = "web"
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "W1 nas %d %s\n", len(groups), state)
+	fmt.Fprintf(&b, "W1 nas - %s\n", state)
 	row := func(s string, x, y, z int) {
 		if s == "" {
 			s = "-"
@@ -105,22 +77,6 @@ func (c *controller) toolsCommand(ctx context.Context, line string) string {
 	}
 	for _, s := range []string{c.cfg.Host, c.cfg.Share, c.cfg.Path, c.cfg.User} {
 		row(s, 0, 0, 0)
-	}
-	row(c.wifi.current.name, int(10*c.report.Mbps), 0, 0)
-	page := 0
-	if len(args) == 3 && args[1] == "status" {
-		page, _ = strconv.Atoi(args[2])
-		page = max(0, min(page, (len(groups)-1)/3))
-	}
-	for i := page * 3; i < min(page*3+3, len(groups)); i++ {
-		r := groups[i]
-		row(filepath.Base(r.Name), int(r.Size/1000000), page, r.State)
-		row(r.ID, len(r.Keys), 0, 0)
-	}
-	if c.report.Message == "discover" {
-		for _, v := range c.report.Names[:min(len(c.report.Names), 8)] {
-			row(v, 0, 0, 10)
-		}
 	}
 	b.WriteString(".\n")
 	return b.String()

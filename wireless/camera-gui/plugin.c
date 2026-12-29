@@ -89,7 +89,6 @@ static void *report_worker(void *unused) {
             if(count>0) {
                 int x1,y1,x2,y2,end=0;
                 if(!strcmp(command,"settings\n"))atomic_store(&ac_status.command,3);
-                else if(!strcmp(command,"entry\n"))atomic_store(&ac_status.command,6);
                 else if(sscanf(command,"tap %d %d%n",&x1,&y1,&end)==2 && !strcmp(command+end,"\n") && x1>=0 && y1>=0 && x1<2048 && y1<2048) {
                     atomic_store(&ac_status.point_from,(uint64_t)(uint32_t)x1|((uint64_t)(uint32_t)y1<<32));
                     atomic_store(&ac_status.point_to,atomic_load(&ac_status.point_from));

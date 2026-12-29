@@ -329,7 +329,6 @@ func (c *controller) begin(parent context.Context, trigger string, seconds int, 
 				} else {
 					if cfg.Revision != c.cfg.Revision {
 						c.index = nil
-						c.groups = nil
 						c.catalog = nil
 						c.issues = nil
 						c.dash = c.probe

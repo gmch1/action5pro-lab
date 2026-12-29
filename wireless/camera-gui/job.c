@@ -86,36 +86,6 @@ static void read_code(void){
     pthread_mutex_unlock(&lock);
 }
 
-static Metrics snapshot={.pending=-1,.free=-1};
-
-int parse_metrics(char *data,Metrics *m){
-    char *save=NULL,*row=strtok_r(data,"\n",&save);
-    if(!row || sscanf(row,"D1 %d %lld %lld %lld %lld %lld %lld %d %d %d %d %lld",
-       &m->pending,&m->bytes,&m->free,&m->size,&m->sent,&m->rate,&m->eta,&m->files,
-       &m->verified,&m->uploaded,&m->existing,&m->offset)!=12)return 0;
-    m->count=0;m->audit=0;
-    while((row=strtok_r(NULL,"\n",&save))){
-        if(!strcmp(row,"."))return 1;
-        if(!strcmp(row,"audit")){m->audit=1;continue;}
-        if(m->count>=32)return 0;
-        HistoryRow *r=&m->rows[m->count++];
-        if(sscanf(row,"%15s %19s %lld %lld %d %d %d %d %lld %lld",r->date,r->phase,
-           &r->size,&r->sent,&r->files,&r->verified,&r->uploaded,&r->existing,
-           &r->seconds,&r->resumed)!=10)return 0;
-        char *space=strchr(r->date,'_');
-        if(space)*space=' ';
-    }
-    return 0;
-}
-static _Atomic unsigned generation;
-int copy_metrics(Metrics *m){
-    static unsigned previous;
-    if(generation==previous || pthread_mutex_trylock(&lock))return 0;
-    *m=snapshot;previous=generation;
-    pthread_mutex_unlock(&lock);
-    return 1;
-}
-
 void poll_job(void){
     static const char *const requests[]={"status\n","start\n","cancel\n","demo\n","pair\n","unpair\n","check\n","pause\n","discard\n","audit\n"};
     unsigned op=ac_status.operation;
@@ -123,15 +93,6 @@ void poll_job(void){
     int shutdown=!op && atomic_exchange(&ac_status.shutdown,0);
     char response[96]={0};
     uint64_t value=query(shutdown?"shutdown\n":requests[op],response,sizeof response)?parse_job(response):0;
-    if(value && ac_status.panel_visible){
-        char data[8192]={0};
-        Metrics m={0};
-        if(query("details\n",data,sizeof data) && parse_metrics(data,&m)){
-            pthread_mutex_lock(&lock);
-            if(memcmp(&snapshot,&m,sizeof m)){snapshot=m;generation++;}
-            pthread_mutex_unlock(&lock);
-        }
-    }
     if(ac_status.playback){
         char answer[12]={0};
         ac_status.mark=query("playback\n",answer,sizeof answer)&&answer[0]>='1'&&answer[0]<='2'?answer[0]-'0':0;

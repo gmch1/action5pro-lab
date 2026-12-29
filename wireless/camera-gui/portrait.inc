@@ -5,7 +5,7 @@ static void portrait_header(const char *title){
 }
 static void portrait_list(void){
     button(0,(AcRect){10,8,108,66},"返回",gray);
-    button(12,(AcRect){120,8,250,66},"SSH",gray);
+    make_text(panel,(AcRect){120,8,250,66},"Wi-Fi",white);
     button(1,(AcRect){262,8,390,66},working()?"取消":"刷新",gold);
     button(2,(AcRect){10,85,194,148},"可用网络",tab?gray:gold);
     button(3,(AcRect){206,85,390,148},"已保存",tab?gold:gray);
@@ -63,37 +63,12 @@ static void portrait_wifi(void){
         button(18,(AcRect){138,632,262,700},"空格",gray);
         button(19,(AcRect){270,632,394,700},symbols?"ABC":"#+=",gray);
     }else if(screen==FORM){
-        portrait_header("NAS 设置");
+        button(0,(AcRect){10,8,108,66},"返回",gray);button(7,(AcRect){202,8,390,66},"扫码设置",gray);
         for(int i=0;i<5;i++){
             int y=78+i*105;
             make_text(panel,(AcRect){10,y,390,y+44},names[i],white);
             button(2+i,(AcRect){10,y+44,390,y+102},i==4?(fields[i][0]?"已输入":"输入密码"):fields[i][0]?fields[i]:"点击输入",gray);
         }
         button(1,(AcRect){10,624,390,698},"保存",gold);
-    }else if(screen==FILES){
-        portrait_header("选择素材");
-        int total=atoi(networks.ip);
-        if(!strcmp(networks.mode,"nas")&&media_page>0&&media_page*3>=total)media_page=last_media=0;
-        for(int i=0;i<3&&6+i*2<networks.count;i++){
-            WifiRow r=networks.rows[5+i*2];if(r.db!=media_page||r.flags>3)break;
-            int y=85+i*173;
-            AcRect row={10,y,390,y+158};
-            make_hit(row,wifi_keys[2+i]);box(row,gray);
-            make_text(panel,(AcRect){15,y,385,y+75},tail_name(r.name,22),white);
-            int ask=tool_prompt==i+2&&!strcmp(selected_id,networks.rows[6+i*2].name);
-            make_text(panel,(AcRect){15,y+74,190,y+155},r.flags==1?"已核验":"待备份",white);
-            make_text(panel,(AcRect){194,y+74,383,y+155},ask?"确认备份":"备份",gold);
-        }
-        button(6,(AcRect){12,625,192,698},"上一页",gray);
-        button(7,(AcRect){206,625,388,698},"下一页",gray);
-    }else{
-        portrait_header("备份管理");
-        const char *items[]={"扫码管理","NAS 设置","选择素材","检查文件","网络测速","搜索 NAS","检测连接"};
-        for(int i=0;i<7;i++)button(i+1,(AcRect){12,83+i*78,388,151+i*78},items[i],gray);
-        char status[70]="";
-        if(working())strcpy(status,"正在处理");
-        else if(!strcmp(networks.state,"speed")&&networks.count>=5)snprintf(status,sizeof status,"%d MB/s",networks.rows[4].freq/10);
-        else if(!strcmp(networks.state,"discover"))for(int i=5;i<networks.count;i++)if(networks.rows[i].flags==10){strcpy(status,networks.rows[i].name);break;}
-        make_text(panel,(AcRect){10,635,390,702},status,gold);
     }
 }

@@ -126,7 +126,7 @@ func (s Settings) unixIDs() (uint32, uint32, bool) {
 	g, f := strconv.ParseUint(b, 10, 32)
 	return uint32(u), uint32(g), ok && e == nil && f == nil && u != 0 && g != 0
 }
-func (s Settings) base() string { return path.Join(s.Path, s.Device, s.Project) }
+func (s Settings) base() string { return s.Path }
 func (s Settings) address() string {
 	port := s.Port
 	if port == 0 {

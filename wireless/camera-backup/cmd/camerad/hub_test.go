@@ -1,40 +1,24 @@
 package main
 
 import (
-	"camera-backup/archive"
 	"context"
+	"strings"
 	"testing"
+	"time"
 )
 
-func TestGroupKeepsVolumesAndFilesSeparate(t *testing.T) {
-	files := []archive.Entry{
-		{ID: "a", Name: "Internal/001.LRF", State: "verified", Size: 3},
-		{ID: "b", Name: "Internal/001.MP4", State: "verified", Size: 20},
-		{ID: "c", Name: "Internal/001.WAV", State: "missing", Size: 2},
-		{ID: "d", Name: "SD/card/001.MP4", State: "verified", Size: 100},
-		{ID: "e", Name: "Internal/001.JPG", State: "verified", Size: 4},
+func TestSimplePanel(t *testing.T) {
+	c := controller{cfg: profile{Settings: sample()}, wifi: wireless{last: time.Now()}, dash: dashboard{Scanned: true, Pending: 12}}
+	ctx := context.Background()
+	if got := c.handle(ctx, "tools home"); !strings.HasPrefix(got, "W1 hub - idle\n485542 12 0 1\n") {
+		t.Fatal(got)
 	}
-	groups := groupMedia(files)
-	if len(groups) != 3 || len(groups[0].Keys) != 3 || groups[0].State != 2 || groups[0].Size != 25 || groups[0].Name != "001.MP4" || groups[1].State != 1 {
-		t.Fatal(groups)
+	if got := c.handle(ctx, "tools status"); strings.Contains(got, "test-password") || strings.Contains(got, "746573742d70617373776f7264") {
+		t.Fatal("password returned")
 	}
-	files[0].ID = "replacement"
-	if groups[0].ID == groupMedia(files)[0].ID {
-		t.Fatal("stale confirmation")
-	}
-}
-func TestOnlyAutoIsAToggle(t *testing.T) {
-	c := controller{dir: t.TempDir(), cfg: profile{Settings: sample(), Revision: "current"}}
-	if c.changeAuto("sd-off") != "invalid" || c.changeAuto("auto-on") != "saved" || !c.cfg.Charging {
-		t.Fatal("toggle")
-	}
-	if c.changeAuto("auto-off") != "saved" || c.cfg.Charging {
-		t.Fatal("disable")
-	}
-	_, stop := context.WithCancel(context.Background())
-	defer stop()
-	c.cancel = stop
-	if c.changeAuto("auto-on") != "busy" {
-		t.Fatal("changed during backup")
+	for _, op := range []string{"one stale", "auto-on", "sd-on"} {
+		if !strings.Contains(c.handle(ctx, "tools "+op), "invalid") {
+			t.Fatal(op)
+		}
 	}
 }

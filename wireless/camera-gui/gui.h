@@ -54,21 +54,6 @@ enum Phase {OFFLINE,IDLE,CONNECTING,SCAN,UPLOAD,VERIFY,RECHECK,STOPPING,VERIFIED
             CANCELLED,EMPTY,CONFLICT,CHANGED,DEFERRED,FAILED,PAIRING,COUNTDOWN,RESTORING,RESTORE_FAILED,STORAGE,
   NETWORK,UNCONFIGURED,SAVE_FAILED,INTERRUPTED,PREVIOUS,CONFIGURED,CHECKED,VALIDATING,FULL,PAUSED,AUTH_FAILED,NO_SHARE,UNREACHABLE,MISMATCH,DENIED,
             NO_POWER,HOT,LOW,SHOOTING,CLEANUP_FAILED,POWERDOWN};
-typedef struct {
-    char date[16],phase[20];
-    long long size,sent,seconds,resumed;
-    int files,verified,uploaded,existing;
-} HistoryRow;
-typedef struct {
-    int pending,audit;
-    long long bytes,free,size,sent,rate,eta;
-    int files,verified,uploaded,existing;
-    long long offset;
-    int count;
-    HistoryRow rows[32];
-} Metrics;
-int copy_metrics(Metrics *);
-int parse_metrics(char *,Metrics *);
 typedef struct {int size;char fingerprint[13],endpoint[24],pin[9];unsigned char matrix[57*57];} PairCode;
 int copy_code(PairCode *out);
 #endif

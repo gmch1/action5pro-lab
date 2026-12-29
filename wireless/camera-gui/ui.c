@@ -68,33 +68,10 @@ static int portrait;
 static void *pending_parent,*shade;
 static int auto_panel, dismiss_auto, has_shutdown;
 static uint32_t close_at;
-static void *values[3],*captions[3],*check_label,*note,*title_view,*settings_label,*tools_label,*history_label;
-static Metrics metrics={.pending=-1,.free=-1};
-static int in_history,history_index,history_changed;
-static void *action_label,*action_bg,*bar;
-static int previous[4],previous_op,previous_confirm;
-static uint64_t previous_job;
-static uint32_t confirmed_at;
-enum {NO_CONFIRM,CONFIRM_UPLOAD,CONFIRM_CANCEL,CONFIRM_DISCARD};
-static int confirm,confirm_demo;
-static int paused_phase(unsigned phase){return phase==PAUSED || phase==CLEANUP_FAILED;}
-static int transferring(unsigned phase){return phase>=SCAN && phase<=RECHECK;}
-static int confirmed(int kind){
-    uint32_t now=ew.ticks();
-    if(confirm==kind && now-confirmed_at<8000){
-        if(now-confirmed_at<400)return 0;
-        confirm=NO_CONFIRM;
-        return 1;
-    }
-    confirmed_at=now;
-    confirm=kind;
-    return 0;
-}
-static AcSlot original_load;
+static int paused_phase(unsigned phase){return phase==PAUSED||phase==CLEANUP_FAILED;}
+static int transferring(unsigned phase){return phase>=SCAN&&phase<=RECHECK;}
 static int open_pending,close_pending;
 static void wifi_reset(void);
-static void hub_reset(void);
-static void back_to_hub(void);
 static uint32_t last_scan;
 #ifdef LAB_INPUT
 static struct {int active;uint32_t start,duration;AcPoint from,to;} gesture;
@@ -214,62 +191,10 @@ static void find_three(void *group,void *ta,void *tb,void *tc,void **oa,void **o
     }
 }
 
-static void open_slot(void *self,void *sender) {
-    (void)sender;
-    if(self==settings) {open_pending=1;atomic_fetch_add(&ac_status.entries,1);}
-}
-static void wifi_slot(void *self,void *sender){
-    (void)sender;
-    if(self==settings){open_pending=2;ac_status.entries++;}
-}
 static int running(unsigned phase){return (phase>=CONNECTING && phase<=STOPPING)||phase==COUNTDOWN||phase==RESTORING||phase==VALIDATING||phase==POWERDOWN;}
-static void close_slot(void *self,void *sender){
-    (void)sender;
-    if(self!=panel)return;
-    if(in_history){in_history=0;history_changed=1;}
-    if(auto_panel)dismiss_auto=1;
-    close_pending=(auto_panel||running(ac_status.job&255)||paused_phase(ac_status.job&255))?1:2;
-    ac_status.closes++;
-}
-
-static void action_slot(void *self,void *sender){
-    (void)sender;
-    unsigned phase=ac_status.job&255;
-    if(self!=panel || ac_status.operation || phase==OFFLINE || phase==STOPPING || phase==RESTORING || phase==PAIRING)return;
-    if(in_history){if(history_index+1<metrics.count)history_index++;history_changed=1;return;}
-    if(phase==UNCONFIGURED){ac_status.operation=4;return;}
-    if(running(phase)){
-        if(!transferring(phase)||confirmed(CONFIRM_CANCEL))ac_status.operation=2;
-        return;
-    }
-    int demo=(int)(ac_status.job>>56);
-    if(demo!=confirm_demo)confirm=NO_CONFIRM;
-    confirm_demo=demo;
-    if(confirmed(CONFIRM_UPLOAD)){
-        ac_status.nas=0;
-        ac_status.operation=demo?3:1;
-    }
-}
-
-static void check_slot(void *self,void *sender){
-    (void)sender;
-    if(self!=panel || ac_status.operation)return;
-    unsigned phase=ac_status.job&255;
-    if(phase>=SCAN&&phase<=RECHECK){close_slot(self,sender);return;}
-    if(running(phase))return;
-    if(in_history){if(history_index>0)history_index--;history_changed=1;return;}
-    if(paused_phase(phase)){
-        if(confirmed(CONFIRM_DISCARD))ac_status.operation=8;
-        return;
-    }
-    confirm=0; ac_status.operation=6;ac_status.clicks++;
-}
 static void pair_slot(void *self,void *sender){
     (void)sender;
-    if(self!=panel || ac_status.operation || running(ac_status.job&255))return;
-    if(in_history)return;
-    confirm=0;
-    ac_status.operation=(ac_status.job&255)==PAIRING?5:4;
+    if(self==panel&&!ac_status.operation&&(ac_status.job&255)==PAIRING)ac_status.operation=5;
 }
 
 static void configure_item(void *item,const char *title,void *self,void (*method)(void *,void *)) {
@@ -288,28 +213,6 @@ static void configure_item(void *item,const char *title,void *self,void (*method
     ew.item_disabled_press(item,(AcSlot){0});
 }
 
-static void menu_load(void *self,void *sender) {
-    if(self!=settings)return;
-    int count=int_at(self,SETTINGS_NATIVE_COUNT),index=int_at(self,SETTINGS_INDEX);
-    if(index!=count && index!=count+1) {
-        if(original_load.method)original_load.method(original_load.object,sender);
-        return;
-    }
-    void *item=ew.cast(pointer_at(self,SETTINGS_ITEM),ew.item_class);
-    if(!item)return;
-    if(index==count)configure_item(item,"Wi-Fi 网络管理",self,wifi_slot);
-    else configure_item(item,"NAS 无线备份",self,open_slot);
-    ew.item_count(item,1);
-    ew.item_number(item,0);
-    ew.embedded(item,1);
-    AcSlot refresh={(char *)self+SETTINGS_LIST,ew.list_refresh};
-    memcpy((char *)item+ITEM_REFRESH_SLOT,&refresh,sizeof(refresh));
-    AcRect r=bounds_of(item),page=bounds_of(self);
-    r.x2=r.x1+page.x2-page.x1-32;
-    ew.bounds(item,r);
-    atomic_fetch_add(&ac_status.menu_loads,1);
-}
-
 static void hide_panel(void) {
     if(!panel)return;
     void *parent=pointer_at(panel,VIEW_PARENT);
@@ -317,8 +220,8 @@ static void hide_panel(void) {
     ew.unlock(panel);
     if(pair_view && (ac_status.job&255)==PAIRING)ac_status.operation=5;
     pair_view=NULL;auto_panel=0;shade=NULL;portrait=0;
-    wifi_reset();hub_reset();
-    panel=NULL; in_history=0; note=check_label=NULL; memset(values,0,sizeof(values));
+    wifi_reset();
+    panel=NULL;
     atomic_store(&ac_status.panel_visible,0);
 }
 
@@ -401,30 +304,14 @@ static void pairing(void){
     ew.add(panel,pair_view,0);
 }
 
-#include "dashboard.inc"
-static void refresh(int32_t *changed) {
+static void refresh(int32_t *changed){
     if(!panel)return;
-    if(wifi_visible){wifi_tick(changed);return;}
-    int current[]={ac_status.wireless,ac_status.free_gib,ac_status.battery,ac_status.nas};
-    uint64_t job=ac_status.job;
-    int op=ac_status.operation,phase=job&255;
-    if(phase==PAIRING && !pair_view){pairing();if(changed)*changed=1;}
-    if(phase!=PAIRING && pair_view){ew.remove(panel,pair_view);pair_view=NULL;if(return_hub&&!running(phase)){return_hub=0;back_to_hub();if(changed)*changed=1;return;}return_hub=0;if(changed)*changed=1;}
-    if(confirm && (confirm_demo!=(int)(job>>56) || ew.ticks()-confirmed_at>=8000 ||
-       (confirm==CONFIRM_UPLOAD && running(phase)) ||
-       (confirm==CONFIRM_CANCEL && !transferring(phase)) ||
-       (confirm==CONFIRM_DISCARD && !paused_phase(phase)) || phase==OFFLINE))confirm=0;
-    if(copy_metrics(&metrics))history_changed=1;
-    if(from_hub&&!in_history&&!confirm&&!op&&!pair_view&&(phase==VERIFIED||phase==EMPTY)){
-        back_page=BACKUP;back_to_hub();if(changed)*changed=1;return;
+    if((ac_status.job&255)==PAIRING){
+        if(!pair_view){pairing();*changed=1;}
+        return;
     }
-    if(!history_changed&&!memcmp(current,previous,sizeof(current)) && job==previous_job && previous_op==op && previous_confirm==confirm)return;
-    previous_job=job; previous_op=op; previous_confirm=confirm;
-    memcpy(previous,current,sizeof(current));
-    history_changed=0;
-    confirm_demo=(int)(job>>56);
-    render_dashboard(phase,op,(job>>16)&0xfffff,(job>>36)&0xfffff,(job>>8)&255);
-    if(changed)*changed=1;
+    if(pair_view){ew.remove(panel,pair_view);pair_view=NULL;*changed=1;}
+    wifi_tick(changed);
 }
 
 static void show_panel(void) {
@@ -448,65 +335,7 @@ static void show_panel(void) {
     AcPoint corners[]={{0,0},{width,0},{width,height},{0,height}};
     for(int i=0;i<4;i++)ew.touch_point[i](blocker,corners[i]);
     ew.add(panel,blocker,0);
-    if(open_pending==2){
-        wifi_reset();wifi_visible=1;
-        wifi_request("scan","","");
-        paint_wifi();
-        ew.add(parent,panel,0);ac_status.panel_visible=1;return;
-    }
-    AcRect left,test,action;
-    if(portrait){
-        make_hit((AcRect){0,0,106,66},close_slot);
-        make_text(panel,(AcRect){0,0,106,66},"返回",light);
-        make_hit((AcRect){110,0,236,66},tools_slot);
-        tools_label=make_text(panel,(AcRect){110,0,236,66},"管理",gold);
-        make_hit((AcRect){240,0,400,66},pair_slot);
-        settings_label=make_text(panel,(AcRect){240,0,400,66},"手机管理",gold);
-        title_view=make_text(panel,(AcRect){0,68,400,126},"NAS 无线备份",light);
-        for(int i=0;i<3;i++){
-            int y=134+78*i;
-            box((AcRect){14,y,386,y+70},0xff252525);
-            captions[i]=make_text(panel,(AcRect){15,y,180,y+70},"素材",muted);
-            values[i]=make_text(panel,(AcRect){180,y,385,y+70},"未知",light);
-        }
-        note=make_text(panel,(AcRect){6,370,394,459},"检查中",muted);
-        box((AcRect){14,466,386,474},0xff393939);
-        bar=box((AcRect){14,466,15,474},gold);
-        left=(AcRect){14,505,193,581};test=(AcRect){206,505,386,581};action=(AcRect){14,599,386,684};
-    }else{
-    make_hit((AcRect){0,0,137,68},close_slot);
-    make_text(panel,(AcRect){4,4,134,64},"返回",0xffdedede);
-    make_hit((AcRect){570,0,712,68},pair_slot);
-    settings_label=make_text(panel,(AcRect){575,4,707,64},"设置",gold);
-    make_hit((AcRect){420,0,565,68},tools_slot);
-    tools_label=make_text(panel,(AcRect){421,4,564,64},"管理",gold);
-    title_view=make_text(panel,(AcRect){136,4,420,64},"NAS 无线备份",light);
-    for(int i=0;i<3;i++){
-        int x=24+i*224;
-        box((AcRect){x,77,x+216,192},0xff252525);
-        captions[i]=make_text(panel,(AcRect){x,83,x+216,130},"素材",muted);
-        values[i]=make_text(panel,(AcRect){x,132,x+216,186},"未知",light);
-    }
-    note=make_text(panel,(AcRect){8,197,704,246},"检查中",muted);
-    box((AcRect){24,255,688,263},0xff393939);
-    bar=box((AcRect){24,255,25,263},gold);
-    left=(AcRect){24,292,211,371};test=(AcRect){224,292,411,371};action=(AcRect){424,292,688,371};
-    }
-    make_hit(left,history_slot);make_hit(test,check_slot);make_hit(action,action_slot);
-    box(left,gray);box(test,gray);action_bg=box(action,gold);
-    history_label=make_text(panel,left,"备份记录",light);
-    check_label=make_text(panel,test,"检测连接",light);
-    action_label=make_text(panel,action,"立即备份",0xff101010);
-    in_history=0;history_changed=1;
-    confirm=0;
-
-    memset(previous,0xff,sizeof(previous));
-    if(ac_status.nas!=1)ac_status.nas=0;
-    if(open_pending==3||open_pending==1){
-        from_hub=open_pending==3?1:2;
-        back_page=open_pending==3?HUB:BACKUP;
-        if(!running(ac_status.job&255)&&!paused_phase(ac_status.job&255)){enter_hub();screen=back_page;paint_wifi();}
-    }
+    wifi_reset();enter_hub();paint_wifi();
     ew.add(parent,panel,0);
     atomic_store(&ac_status.panel_visible,1);
 }
@@ -514,13 +343,7 @@ static void show_panel(void) {
 static void detach_menu(void) {
     if(!settings)return;
     hide_panel();
-    AcSlot current;memcpy(&current,(char *)settings+SETTINGS_LOAD_SLOT,sizeof(current));
-    if(current.object==settings && current.method==menu_load) {
-        memcpy((char *)settings+SETTINGS_LOAD_SLOT,&original_load,sizeof(original_load));
-        int count=int_at(settings,SETTINGS_NATIVE_COUNT);
-        if(count==29 || count==32)ew.list_count((char *)settings+SETTINGS_LIST,count);
-    }
-    ew.unlock(settings);settings=NULL;original_load=(AcSlot){0};
+    ew.unlock(settings);settings=NULL;
     atomic_store(&ac_status.menu_attached,0);
 }
 
@@ -537,15 +360,7 @@ static void inspect_menu(void *page,void *control) {
     int count=int_at(page,SETTINGS_NATIVE_COUNT);
     /* Init briefly uses six rows before its queued onDebugMode signal runs. */
     if(count!=29 && count!=32)return;
-    if(!settings) {
-        AcSlot slot;memcpy(&slot,(char *)page+SETTINGS_LOAD_SLOT,sizeof(slot));
-        if(slot.object!=page || slot.method!=ew.native_load) {atomic_store(&ac_status.error,6);return;}
-        ew.lock(page);settings=page;original_load=slot;
-        slot=(AcSlot){page,menu_load};
-        memcpy((char *)page+SETTINGS_LOAD_SLOT,&slot,sizeof(slot));
-    }
-    void *list=(char *)page+SETTINGS_LIST;
-    if(int_at(list,LIST_COUNT)!=count+2)ew.list_count(list,count+2);
+    if(!settings){ew.lock(page);settings=page;}
     atomic_store(&ac_status.native_items,count);
     atomic_store(&ac_status.menu_attached,1);
 }
@@ -605,7 +420,7 @@ static void update_badge(void *owner,int32_t *changed){
     if(album)snprintf(text,sizeof text,"%s",mark==1?"NAS 已核验":"NAS 待备份");
     else if(transferring(phase))snprintf(text,sizeof text,"NAS   %u / %u",(unsigned)(job>>16)&0xfffff,(unsigned)(job>>36)&0xfffff);
     else snprintf(text,sizeof text,"%s",phase==PAUSED?"NAS 已暂停":phase==POWERDOWN?"即将关机":"NAS 备份");
-    put(badge,text,mark==1?success:gold);if(changed)*changed=1;
+    ew.text_string(badge,string(text));ew.text_color(badge,mark==1?0xff87dc72:gold);if(changed)*changed=1;
 }
 
 #include "shortcut.inc"
@@ -679,19 +494,10 @@ void ac_ui_tick(void *context,int32_t *changed) {
             if(control)ew.open_settings(control,control);
             else atomic_store(&ac_status.command_result,-3);
         } else if(command==4 || command==5)start_gesture(command);
-        else if(command==6 && settings) {
-            void *list=(char *)settings+SETTINGS_LIST;
-            void *item=ew.list_item(list,int_at(settings,SETTINGS_NATIVE_COUNT)+1);
-            if(item) {
-                AcRect row=bounds_of(item),viewport=bounds_of(list);
-                int32_t offset=int_at(list,0x6c0);
-                ew.list_scroll(list,offset+(viewport.y2-viewport.y1)-16-row.y2);
-            } else atomic_store(&ac_status.command_result,-6);
-        }
         if(changed)*changed=1;
     }
 #endif
-    if(close_pending) {if(close_pending==2&&panel)back_to_hub();else hide_panel();close_pending=0;if(changed)*changed=1;}
+    if(close_pending) {hide_panel();close_pending=0;if(changed)*changed=1;}
     if(open_pending) {show_panel();pending_parent=NULL;open_pending=0;if(changed)*changed=1;}
     refresh(changed);
 }

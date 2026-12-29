@@ -396,16 +396,6 @@ export function Config() {
               "Sidecars",
               t("预览视频和录音 · LRF / WAV", "Proxies and audio · LRF / WAV"),
             )}
-            {toggle(
-              "KeepBoth",
-              t("同名文件内容不同，两份都保留", "Keep both on name conflict"),
-            )}
-            <small>
-              {t(
-                "分段视频会逐个备份。关闭此项时，遇到同名但内容不同的文件会暂停上传。",
-                "Clips stay separate. Conflicts stop the transfer unless both copies are kept.",
-              )}
-            </small>
             {field("Days", t("文件修改时间", "Modified"), {
               options: [
                 [0, t("全部日期", "All dates")],
@@ -414,35 +404,6 @@ export function Config() {
                 [30, t("最近 30 天", "Last 30 days")],
               ],
             })}
-            {field("DateFolder", t("文件夹怎么分", "Folder layout"), {
-              options: [
-                ["", t("保留原目录", "Original folders")],
-                ["day", t("按天", "Daily")],
-                ["month", t("按月", "Monthly")],
-              ],
-            })}
-            <details>
-              <summary>
-                {t("按相机或项目分类", "Camera and project folders")}
-              </summary>
-              {field("Device", t("相机名称", "Camera folder"))}
-              {field("Project", t("项目名称", "Project folder"))}
-            </details>
-            <small>
-              {[
-                f.Path,
-                f.Device,
-                f.Project,
-                "Internal",
-                f.DateFolder &&
-                  new Date()
-                    .toISOString()
-                    .slice(0, f.DateFolder === "day" ? 10 : 7),
-                "100MEDIA",
-              ]
-                .filter(Boolean)
-                .join("/")}
-            </small>
           </Fields>
           <Fields more icon={Clock3} title={t("自动备份", "Automation")}>
             {toggle(

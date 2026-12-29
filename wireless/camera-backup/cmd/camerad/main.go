@@ -30,8 +30,7 @@ type progress struct {
 }
 type task func(context.Context, func(archive.Progress)) error
 type controller struct {
-	groups []clipGroup // lazy index for the rear-screen file picker
-	ssh    supportSSH
+	ssh supportSSH
 	// These are ephemeral handles, scoped to the paired UI. Never persist them.
 	controlKey, clipOwner, clipID, reportID, settingsKey string
 	clipStop                                             context.CancelFunc

@@ -79,6 +79,7 @@ type Source struct {
 	Identity func() (string, error)
 }
 type Options struct {
+	Flat                       bool
 	Dashcam                    bool
 	Keys                       []string
 	Audit                      bool
@@ -545,11 +546,10 @@ func RunSources(ctx context.Context, sources []Source, prefix string, options Op
 		if err != nil {
 			return err
 		}
-		names[i] = filepath.Join(prefix, x.rel)
+		names[i] = options.destination(prefix, x.rel)
 		err = copyOne(ctx, t, x, names[i], sums[i], report)
-		if options.KeepBoth && errors.Is(err, ErrConflict) {
-			ext := filepath.Ext(x.rel)
-			names[i] = filepath.Join(prefix, filepath.Dir(x.rel), fmt.Sprintf("%x%s", sums[i], ext))
+		if (options.Flat || options.KeepBoth) && errors.Is(err, ErrConflict) {
+			names[i] = options.alternate(names[i], sums[i])
 			err = copyOne(ctx, t, x, names[i], sums[i], report)
 		}
 		if err != nil {

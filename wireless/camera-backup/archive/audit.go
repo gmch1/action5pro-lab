@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 )
 
 type rateKey struct{}
@@ -24,7 +23,7 @@ func audit(ctx context.Context, src []Source, p snapshot, base string, opt Optio
 		if err != nil {
 			return err
 		}
-		name := filepath.Join(base, x.rel)
+		name := opt.destination(base, x.rel)
 		check := func(path string) error {
 			var prior int64
 			return verify(ctx, t, path, x, sum, func(n int64) {
@@ -35,9 +34,9 @@ func audit(ctx context.Context, src []Source, p snapshot, base string, opt Optio
 			})
 		}
 		err = check(name)
-		if opt.KeepBoth && (errors.Is(err, ErrVerify) || errors.Is(err, fs.ErrNotExist)) {
+		if (opt.Flat || opt.KeepBoth) && (errors.Is(err, ErrVerify) || errors.Is(err, fs.ErrNotExist)) {
 			orig := err
-			err = check(filepath.Join(filepath.Dir(name), fmt.Sprintf("%x%s", sum, filepath.Ext(name))))
+			err = check(opt.alternate(name, sum))
 			if errors.Is(err, fs.ErrNotExist) {
 				err = orig
 			}

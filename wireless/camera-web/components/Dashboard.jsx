@@ -12,12 +12,9 @@ import {
   ShieldCheck,
   CloudUpload,
   FolderOpen,
-  CheckCircle2,
-  History,
   RefreshCw,
   CircleStop,
   Play,
-  Clock3,
   Camera,
 } from "lucide-react";
 import {
@@ -29,7 +26,6 @@ import {
   busy,
   paused,
   isAudit,
-  trigger,
   clock,
 } from "./shared";
 import CameraArt from "./CameraArt";
@@ -217,13 +213,7 @@ function Backup() {
           <small>{t("备份到", "Destination")}</small>
           <b>
             {saved.Host
-              ? [
-                  saved.Host,
-                  saved.Share,
-                  saved.Path,
-                  saved.Device,
-                  saved.Project,
-                ]
+              ? [saved.Host, saved.Share, saved.Path]
                   .filter(Boolean)
                   .join(" / ")
               : t("还没设置 NAS", "No NAS configured")}
@@ -320,77 +310,9 @@ export function Home() {
         <Backup />
         <div className="stack">
           <Storage />
-          <Records limit={3} />
         </div>
       </div>
     </>
-  );
-}
-export function Records({ limit }) {
-  const { history, t, go } = useApp();
-  return (
-    <section className="panel records">
-      <div className="title">
-        <h2>
-          {limit
-            ? t("最近记录", "Recent activity")
-            : t("备份记录", "Backup history")}
-        </h2>
-        {limit ? (
-          <button className="text" onClick={() => go(5)}>
-            {t("查看全部", "All")}
-            <ChevronRight />
-          </button>
-        ) : (
-          <History />
-        )}
-      </div>
-      {!history.length && <p>{t("还没有备份记录。", "No backups yet.")}</p>}
-      {history.slice(0, limit || 32).map((r, i) => (
-        <article key={r.At + "-" + i}>
-          <div className="record">
-            <div className={"badge " + (r.Phase === "verified" ? "good" : "")}>
-              {r.Phase === "verified" ? <CheckCircle2 /> : <Clock3 />}
-            </div>
-            <div>
-              <b>{trigger(t, r.Trigger)}</b>
-              <small>
-                {stamp(r.At)}
-                {!r.Current && t(" · 旧设置", " · Old profile")}
-              </small>
-            </div>
-            <div>
-              <b className={r.Phase === "verified" ? "green" : "warn"}>
-                {describe(t, r.Phase)}
-              </b>
-              <small>
-                {r.Verified}/{r.Count} {t("个文件", "files")}
-              </small>
-            </div>
-          </div>
-          {!limit && (
-            <div className="historyDetail">
-              <span>
-                {t("新上传", "Uploaded")} {r.Uploaded}
-              </span>
-              <span>
-                {t("已存在", "Existing")} {r.Existing}
-              </span>
-              <span>
-                {size(r.Sent)} · {r.Duration}s
-              </span>
-              {r.Resumed > 0 && (
-                <span>
-                  {t("续传跳过 ", "Resumed ")}
-                  {size(r.Resumed)}
-                </span>
-              )}
-              {r.File && <small>{r.File}</small>}
-            </div>
-          )}
-        </article>
-      ))}
-    </section>
   );
 }
 export function CameraPage() {
