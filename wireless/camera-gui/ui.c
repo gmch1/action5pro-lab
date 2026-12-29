@@ -10,6 +10,7 @@
 
 /* Private EW fields below are valid ONLY for plugin.c's exact rear-GUI hash. */
 enum {
+    LIVE_FACTORY_TEXT=0xee98,
     VIEW_PARENT=0x30, VIEW_BOUNDS=0x50,
     SETTINGS_LIST=0x13f8, SETTINGS_ITEM=0x1568, SETTINGS_LOAD_SLOT=0x1770,
     SETTINGS_INDEX=0x1ab4, SETTINGS_NATIVE_COUNT=0x2860,
@@ -18,6 +19,9 @@ enum {
 
 static struct {
     void *sys_object,*sys_class;
+    void *preview_class,*shadow_text_class;
+    int32_t (*visible)(void *);
+    void (*set_visible)(void *,int32_t);
     void *(*get_auto)(void *,void *);
     int32_t (*shutdown)(void *);
     void *group_class,*rectangle_class,*text_class,*item_class,*touch_class;
@@ -109,6 +113,10 @@ int ac_ui_prepare(void) {
     RESOLVE(control_class,"__vmt_CameraCtrlCameraCtrlPage");
     RESOLVE(wrapper_class,"__vmt_TestTestApp");
     RESOLVE(app_class,"__vmt_OsmoGuiOsmoApp");
+    RESOLVE(preview_class,"__vmt_LiveviewLiveviewPage");
+    RESOLVE(shadow_text_class,"__vmt_MenuShadowText");
+    RESOLVE(visible,"CoreGroup_OnGetVisible");
+    RESOLVE(set_visible,"CoreGroup__OnSetVisible");
     RESOLVE(liveview_class,"__vmt_OsmoGuiLiveviewLayer");
     RESOLVE(font_class,"__vmt_ResourcesFont");
     RESOLVE(font_resource,"FontsSize32Default");
@@ -189,6 +197,13 @@ static void *find(void *type) {int budget=4096;return find_group(root_object,typ
 static void *playback_page;
 static void find_three(void *group,void *ta,void *tb,void *tc,void **oa,void **ob,void **oc,int depth,int *budget) {
     if(depth>24 || --*budget<0)return;
+    // AC204 LiveviewLiveviewPage_onShowFactoryText targets this single
+    // embedded MenuShadowText. Leave the factory flag and all other labels alone.
+    if(ew.cast(group,ew.preview_class)){
+        void *label=(char *)group+LIVE_FACTORY_TEXT;
+        if(pointer_at(label,VIEW_PARENT)==group && ew.cast(label,ew.shadow_text_class) && ew.visible(label))
+            ew.set_visible(label,0);
+    }
     if(!playback_page&&ew.cast(group,ew.playback_class))playback_page=group;
     if(!*oa && ew.cast(group,ta))*oa=group;
     if(!*ob && ew.cast(group,tb))*ob=group;
