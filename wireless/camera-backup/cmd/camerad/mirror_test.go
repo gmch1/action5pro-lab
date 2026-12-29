@@ -132,3 +132,22 @@ func TestRoutedDashboardRejectsUnattributedCache(t *testing.T) {
 		t.Fatal("restored a different destination's space or receipts")
 	}
 }
+
+func TestSpeedTargetsCurrentRoute(t *testing.T) {
+	s := sample()
+	s.Protocol, s.Port = "dav", 8443
+	s.MirrorHost, s.MirrorShare, s.MirrorPath = "192.168.1.12", "two", "other"
+	s.MirrorUser, s.MirrorPassword = "other-user", "fixture-only"
+	if s.speedTarget("studio") != s {
+		t.Fatal("simultaneous targets must test only the primary")
+	}
+	s.MirrorSSID = "studio"
+	if s.speedTarget(s.SSID) != s {
+		t.Fatal("primary network changed target")
+	}
+	got := s.speedTarget("studio")
+	if got.Host != s.MirrorHost || got.Share != s.MirrorShare || got.Path != s.MirrorPath ||
+		got.User != s.MirrorUser || got.Password != s.MirrorPassword || got.Protocol != "" || got.Port != 0 || got.validate() != nil {
+		t.Fatal("test must use the same SMB endpoint as backup")
+	}
+}

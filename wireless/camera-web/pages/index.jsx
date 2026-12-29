@@ -82,6 +82,17 @@ export default function Console() {
     setStage("done");
   }
   async function request(url, data) {
+    // Some mobile browsers have AbortController but no AbortSignal.timeout.
+    // Keep the timeout active until the response body has been read.
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 12000);
+    try {
+      return await fetchCamera(url, data, controller.signal);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  async function fetchCamera(url, data, signal) {
     const token = auth.current;
     const r = await fetch(url, {
       method: data ? "POST" : "GET",
@@ -94,7 +105,7 @@ export default function Console() {
       },
       body: data ? JSON.stringify(data) : undefined,
       cache: "no-store",
-      signal: AbortSignal.timeout(12000),
+      signal,
     });
     if (token !== auth.current) throw Error(t("连接已结束", "Disconnected"));
     if (!r.ok) {
@@ -169,7 +180,8 @@ export default function Console() {
   function fail(e) {
     if (auth.current || stage === "pair")
       setError(
-        e instanceof TypeError || e.name === "TimeoutError"
+        e instanceof TypeError ||
+          ["AbortError", "TimeoutError"].includes(e.name)
           ? t(
               "相机没有响应，请检查 Wi-Fi。",
               "Camera not responding. Check Wi-Fi.",

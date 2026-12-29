@@ -92,6 +92,12 @@ class ConsoleTests(unittest.TestCase):
             Diagnostic=dict(Message=""),
         )
 
+        details = {
+            "0": dict(Width=640, Height=360, FPS=25, Duration=60),
+            "1": dict(SampleRate=48000, Channels=2, Duration=4.672),
+            "2": dict(Width=8000, Height=4512),
+        }
+
         def respond(route):
             req = route.request
             path = urlsplit(req.url).path
@@ -103,10 +109,36 @@ class ConsoleTests(unittest.TestCase):
                 action = req.post_data_json["Action"]
                 if action == "files":
                     route.fulfill(json=files)
+                elif action in ("prepare_release", "release"):
+                    self.assertEqual(req.post_data_json["ID"], "fixture")
+                    if action == "prepare_release":
+                        live.update(
+                            ReleaseID="fixture",
+                            ReleaseCode="test-only",
+                            Diagnostic=dict(Message="confirmed_copy"),
+                        )
+                    else:
+                        self.assertEqual(req.post_data_json["Key"], "test-only")
+                        self.assertEqual(req.post_data_json["Op"], "only.MP4")
+                        self.assertEqual(files.pop()["ID"], "fixture")
+                        live.update(ReleaseID="", ReleaseCode="", Diagnostic=dict(Message="removed"))
+                    live.update(ReportID=action)
+                    route.fulfill(json={"ReportID": action})
                 elif action == "report":
                     route.fulfill(json=[dict(x, State="verified") for x in files])
                 elif action == "camera":
                     route.fulfill(json={"State": [3, 0], "Mode": 1})
+                elif action in ("details", "discover"):
+                    token = "result-" + action + req.post_data_json.get("ID", "")
+                    if action == "details":
+                        media = details.get(req.post_data_json["ID"])
+                        result = (
+                            dict(Message="details", Media=media) if media else dict(Message="no_details")
+                        )
+                    else:
+                        result = dict(Message="discover", Names=["192.168.1.20"])
+                    live.update(ReportID=token, Diagnostic=result)
+                    route.fulfill(json={"ReportID": token})
                 elif action == "record":
                     self.assertEqual(req.post_data_json["Seconds"], 10)
                     self.assertEqual(req.post_data_json["Expected"], "current")
@@ -151,6 +183,9 @@ class ConsoleTests(unittest.TestCase):
                 args=["--disable-partial-raster"] if output else [],
             )
             page = browser.new_page(timezone_id="Asia/Shanghai", locale="zh-CN")
+            # The Xiaomi browser on the Android 13 test phone uses Chromium 100.
+            # It supports AbortController but lacks AbortSignal.timeout.
+            page.add_init_script("Object.defineProperty(AbortSignal, 'timeout', {value:undefined})")
 
             def capture(name):
                 if not output:
@@ -187,8 +222,14 @@ class ConsoleTests(unittest.TestCase):
             page.goto("about:blank")
             page.goto("https://camera/#test")
             expect(page.locator(".destination b")).to_have_count(2)
+            page.locator("nav button").nth(3).click()
+            expect(page.get_by_text("只测第一台 NAS", exact=False)).to_be_visible()
+            page.get_by_text("搜索 NAS", exact=True).click()
+            page.get_by_text("手动填写 NAS 地址", exact=True).click()
+            expect(page.locator("[name=Host]")).to_have_value(settings["Host"])
             for k in ("MirrorSSID", "MirrorHost", "MirrorPath", "MirrorShare"):
                 del settings[k]
+            settings["Minimum"] = 50
             page.goto("about:blank")
             page.goto("https://camera/#test")
             expect(page.locator("#start")).to_be_visible()
@@ -206,7 +247,14 @@ class ConsoleTests(unittest.TestCase):
             live.update(Phase="pairing", Trigger="auditall", ReportReady=True)
             expect(page.get_by_text("查看检查结果", exact=True)).to_be_visible()
             self.assertTrue(page.locator("#start").is_hidden())
+            live.update(Phase="mismatch", Trigger="audit", ReportReady=False)
+            live["Dashboard"].update(AuditMissing=1, AuditDifferent=0, Pending=1)
+            expect(page.locator(".notice")).to_contain_text("NAS 上缺少 1 个文件")
+            self.assertNotIn("内容不同", page.locator(".notice").inner_text())
+            live["Dashboard"].update(AuditDifferent=2)
+            expect(page.locator(".notice")).to_contain_text("缺少 1 个文件，2 个文件内容不同")
             live.update(Phase="empty", Trigger="", ReportReady=False)
+            live["Dashboard"].update(AuditMissing=0, AuditDifferent=0)
             live["Dashboard"].update(Pending=len(files), PendingBytes=sum(x["Size"] for x in files))
             expect(page.locator("#start")).to_be_visible()
             self.assertNotIn("没有可备份的文件", page.locator(".backup").inner_text())
@@ -231,6 +279,21 @@ class ConsoleTests(unittest.TestCase):
             expect(page.locator("#start")).to_have_text("开始备份")
             page.locator("#quickFiles").click()
             page.locator("#files input").first.wait_for()
+            for index, text in enumerate(
+                (
+                    "640 × 360 · 1 分 · 25 fps",
+                    "4.67 秒 · 48 kHz · 2 声道",
+                    "8000 × 4512",
+                    "暂时无法读取文件详情。",
+                )
+            ):
+                item = page.locator(".mediaRow").nth(index)
+                button = item.get_by_role("button", name="文件详情")
+                button.click()
+                expect(item.locator("p")).to_contain_text(text)
+                if index == 2:
+                    self.assertNotIn("fps", item.locator("p").inner_text())
+                button.click()
             page.select_option("#day", index=2)
             page.locator("#pickAll").click()
             self.assertIn("12 个文件", page.locator("#send").inner_text())
@@ -238,14 +301,54 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(page.locator("#files input:checked").count(), 2)
             page.locator("#clearAll").click()
             self.assertTrue(page.locator("#send").is_disabled())
-            page.on("dialog", lambda d: d.accept())
+            page.on("dialog", lambda d: d.accept("only.MP4") if d.type == "prompt" else d.accept())
+            files.append(
+                dict(
+                    files[0],
+                    ID="fixture",
+                    Name="Internal/Test/only.MP4",
+                    State="verified",
+                    Modified=1798100000,
+                )
+            )
+            page.locator("nav button").first.click()
+            page.locator("#quickFiles").click()
+            page.select_option("#folder", "Internal/Test/")
+            page.select_option("#day", index=3)
+            expect(page.locator(".mediaRow b")).to_have_text("only.MP4")
+            page.locator(".mediaRow input").check()
+            page.locator(".dangerPanel summary").click()
+            recheck = page.locator(".dangerPanel button.danger")
+            expect(recheck).to_be_disabled()
+            live.update(CanPrepareRelease=True)
+            expect(recheck).to_be_enabled()
+            recheck.click()
+            expect(page.locator(".dangerPanel [role=status]")).to_contain_text("NAS 备份已保留")
+            expect(page.locator("#day")).to_have_value("")
+            expect(page.locator("#folder")).to_have_value("")
+            expect(page.locator(".mediaRow")).to_have_count(10)
+            expect(page.locator("#send")).to_be_disabled()
+            live.update(CanPrepareRelease=False)
+            live.update(Battery=45)
             page.locator("nav button").nth(2).click()
+            expect(page.get_by_role("status")).to_contain_text("请先充电至 50%")
+            expect(page.locator(".primary")).to_be_disabled()
+            live.update(Battery=95, Temp=-1)
+            expect(page.get_by_role("status")).to_contain_text("电池温度")
+            live.update(Temp=360, Storage=[])
+            expect(page.get_by_role("status")).to_contain_text("暂时无法读取存储信息")
+            live.update(Storage=storage + [dict(Name="SD", Free=100000000, Total=200000000)])
+            expect(page.get_by_role("status")).to_contain_text("未插 SD 卡")
+            expect(page.locator(".primary")).to_be_disabled()
+            live.update(Storage=storage)
+            expect(page.locator(".primary")).to_be_enabled()
             page.get_by_text("10 秒", exact=True).click()
             page.locator(".primary").click()
             expect(page.locator(".stop")).to_be_visible()
             page.locator(".stop").click()
             expect(page.locator(".stop")).to_be_hidden()
             live.update(Phase="pairing", Trigger="", Clip="", Index=0, Count=0, Percent=0)
+            settings["Minimum"] = 0
             page.goto("about:blank")
             page.goto("https://camera/#test")
             expect(page.locator("#start")).to_be_visible()

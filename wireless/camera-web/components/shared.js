@@ -90,6 +90,7 @@ const labels = {
   ],
   failed: ["未完成，请重试", "Incomplete, try again"],
   missing: ["NAS 上没有", "Missing on NAS"],
+  no_details: ["暂时无法读取文件详情。", "File details unavailable."],
   pending: ["待备份", "Pending"],
 };
 export const describe = (t, key) =>

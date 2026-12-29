@@ -32,3 +32,26 @@ func TestReleaseOnlyMatchingFile(t *testing.T) {
 		t.Fatal("not removed")
 	}
 }
+
+func TestWebReleaseRequiresSuccessfulCurrentScopeAudit(t *testing.T) {
+	c := controller{cfg: profile{Settings: sample(), Revision: "r"}, pair: &pairSession{}}
+	for _, tc := range []struct {
+		trigger, phase, rev string
+		allowed             bool
+	}{
+		{"start", "verified", "r", false},
+		{"auditcard", "verified", "r", false},
+		{"audit", "verified", "old", false},
+		{"audit", "mismatch", "r", false},
+		{"audit", "verified", "r", true},
+	} {
+		c.last = record{Trigger: tc.trigger, Phase: tc.phase, Revision: tc.rev}
+		if c.live(context.Background()).CanPrepareRelease != tc.allowed {
+			t.Errorf("invalid eligibility for %+v", tc)
+		}
+	}
+	c.pair = nil
+	if c.canPrepareRelease() {
+		t.Fatal("unpaired browser could initiate release")
+	}
+}

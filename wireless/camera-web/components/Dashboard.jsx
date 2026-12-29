@@ -161,6 +161,29 @@ function Actions({ upToDate }) {
     </div>
   );
 }
+function auditFailure(t, d) {
+  const issues = [];
+  if (d.AuditMissing)
+    issues.push(
+      t(
+        `NAS 上缺少 ${d.AuditMissing} 个文件`,
+        `Missing on NAS: ${d.AuditMissing}`,
+      ),
+    );
+  if (d.AuditDifferent)
+    issues.push(
+      t(
+        `${d.AuditDifferent} 个文件内容不同`,
+        `Content differs: ${d.AuditDifferent}`,
+      ),
+    );
+  if (!issues.length)
+    return t("检查未通过，请保留原片。", "Check failed. Keep the originals.");
+  return (
+    issues.join(t("，", ", ")) + t("。请保留原片。", ". Keep the originals.")
+  );
+}
+
 function Backup() {
   const { t, live: v, go, saved, blocked, task } = useApp(),
     d = v.Dashboard;
@@ -270,7 +293,9 @@ function Backup() {
         !(v.Phase === "empty" && d.Scanned && d.Pending > 0) &&
         (!upToDate || v.Phase === "checked" || hasAuditResult) && (
           <div className="notice">
-            {v.Phase !== "pairing" && describe(t, v.Phase)}{" "}
+            {v.Phase === "mismatch" && checking
+              ? auditFailure(t, d)
+              : v.Phase !== "pairing" && describe(t, v.Phase)}{" "}
             {["powerdown", "countdown"].includes(v.Phase) && v.Percent + " s"}
             {v.ReportReady && (
               <button className="text" onClick={() => go(1, true)}>
@@ -348,6 +373,7 @@ export function Home() {
 export function CameraPage() {
   const {
     live: v,
+    saved,
     t,
     api,
     run,
@@ -375,27 +401,38 @@ export function CameraPage() {
   }, [v.Clip, online]);
   const own = !!v.ClipID && ["starting", "recording"].includes(v.Clip);
   const ready = info?.Mode === 1 && info.State[0] === 3 && info.State[1] === 0;
+  const minimum = Math.max(20, saved.Minimum || 0);
   const reason = !v.Powered
     ? t("请接上外部电源。", "Connect external power.")
-    : v.Storage?.length !== 1 || v.Storage[0].Name !== "Internal"
-      ? t(
-          "短录像仅支持未插 SD 卡时的内置存储。",
-          "Use internal storage without an SD card.",
-        )
-      : v.Storage[0].Free < 1073741824
-        ? t("至少需要 1 GB 可用空间。", "At least 1 GB free required.")
-        : v.Temp >= 430 || v.Battery < 20
-          ? t("请等相机降温或充电。", "Let the camera cool or recharge.")
-          : seconds <= duration + 10
-            ? t("配对即将结束，请重新扫码。", "Pair again before recording.")
-            : blocked
-              ? t("请先结束当前任务。", "Finish the current task first.")
-              : !ready
+    : !v.Storage?.length
+      ? t("暂时无法读取存储信息。", "Storage unavailable.")
+      : v.Storage?.length !== 1 || v.Storage[0].Name !== "Internal"
+        ? t(
+            "短录像仅支持未插 SD 卡时的内置存储。",
+            "Use internal storage without an SD card.",
+          )
+        : v.Storage[0].Free < 1073741824
+          ? t("至少需要 1 GB 可用空间。", "At least 1 GB free required.")
+          : v.Temp < 0 || v.Temp >= 430
+            ? t(
+                "请等电池温度恢复正常。",
+                "Wait for a safe battery temperature.",
+              )
+            : v.Battery < minimum
+              ? t(`请先充电至 ${minimum}%。`, `Charge to at least ${minimum}%.`)
+              : seconds <= duration + 10
                 ? t(
-                    "请在机身切到录像模式，停止拍摄后刷新。",
-                    "Switch to idle video mode and refresh.",
+                    "配对即将结束，请重新扫码。",
+                    "Pair again before recording.",
                   )
-                : null;
+                : blocked
+                  ? t("请先结束当前任务。", "Finish the current task first.")
+                  : !ready
+                    ? t(
+                        "请在机身切到录像模式，停止拍摄后刷新。",
+                        "Switch to idle video mode and refresh.",
+                      )
+                    : null;
   return (
     <div className="grid">
       <div className="stack">

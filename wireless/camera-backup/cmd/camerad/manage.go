@@ -5,11 +5,9 @@ import (
 	"context"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"os/exec"
 	"sort"
 	"strconv"
 	"strings"
@@ -36,6 +34,7 @@ type live struct {
 	Storage                                         []mediaSpace
 	Trigger                                         string
 	ReportReady                                     bool
+	CanPrepareRelease                               bool
 	Version                                         string
 	ReleaseID, ReleaseCode                          string
 	Phase, File, IP, SSID                           string
@@ -74,6 +73,7 @@ func (c *controller) liveFor(ctx context.Context, client string) live {
 	v.Busy = c.lanBusy || c.wifiBusy()
 	v.Storage = mediaStorage()
 	v.ReportReady = len(c.fullReport) > 0
+	v.CanPrepareRelease = c.canPrepareRelease()
 	if v.Phase == "pairing" && c.pausedJob() {
 		v.Phase = "paused"
 	}
@@ -257,19 +257,7 @@ func (c *controller) perform(ctx context.Context, q request) (any, bool) {
 		for _, r := range c.catalog {
 			if r.ID == q.ID {
 				c.background(ctx, func(ctx context.Context) (diagnostic, error) {
-					b, e := exec.CommandContext(ctx, "/usr/bin/ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height,duration,r_frame_rate", "-of", "json", r.Source).Output()
-					var v struct {
-						Streams []struct {
-							Width, Height int
-							Duration      string
-							Rate          string `json:"r_frame_rate"`
-						}
-					}
-					if e != nil || json.Unmarshal(b, &v) != nil || len(v.Streams) == 0 {
-						return diagnostic{}, errStorage
-					}
-					x := v.Streams[0]
-					return diagnostic{Message: fmt.Sprintf("%d × %d · %s s · %s fps", x.Width, x.Height, x.Duration, x.Rate)}, nil
+					return mediaInfo(ctx, r)
 				})
 				return nil, true
 			}
@@ -389,8 +377,8 @@ func diagnose(ctx context.Context, cfg profile, q request) (diagnostic, error) {
 	if mode != "sta" || ip == "-" || cfg.denied(a.name) || !(cfg.allowed(a.name) || q.Settings.Password != "" && a.name == s.SSID) {
 		return diagnostic{}, errNetwork
 	}
-	addr := net.JoinHostPort(s.Host, "445")
 	if q.Action == "speed" {
+		s = s.speedTarget(a.name)
 		var speed float64
 		err := s.connect(ctx, func(t archive.Target) error {
 			start := time.Now()
@@ -402,6 +390,7 @@ func diagnose(ctx context.Context, cfg profile, q request) (diagnostic, error) {
 		})
 		return diagnostic{Message: "speed", Mbps: speed}, err
 	}
+	addr := net.JoinHostPort(s.Host, "445")
 	if q.Action == "shares" {
 		s.Share = ""
 	}

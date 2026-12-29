@@ -265,6 +265,7 @@ func (c *controller) observeWifi(a accessPoint, ip, mode string) {
 	w := &c.wifi
 	if c.cfg.routeToMirror(w.current.name) != c.cfg.routeToMirror(a.name) {
 		c.dash.Scanned = false
+		c.dash.AuditMissing, c.dash.AuditDifferent = 0, 0
 		c.dash.Free, c.dash.LastCheck = -1, 0
 		c.index, c.catalog, c.issues, c.fullReport = nil, nil, nil, nil
 		c.ticket = ticket{}

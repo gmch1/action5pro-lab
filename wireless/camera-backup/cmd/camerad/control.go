@@ -262,6 +262,7 @@ func (c *controller) begin(parent context.Context, trigger string, seconds int, 
 	c.meter = meter{}
 	c.complete = nil
 	c.fullReport = nil
+	c.dash.AuditMissing, c.dash.AuditDifferent = 0, 0
 	c.failedFile = ""
 	c.paused = false
 	if trigger == "start" || trigger == "newmedia" {

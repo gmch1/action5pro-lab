@@ -205,3 +205,31 @@ func TestSegmentBatchScope(t *testing.T) {
 		t.Fatal("reused index across routes")
 	}
 }
+
+// The dashboard must reflect the audit, not the ordinary backup filters.
+func TestAuditCountsMissingAndDifferentCopies(t *testing.T) {
+	for _, trigger := range []string{"audit", "auditall", "auditcard"} {
+		t.Run(trigger, func(t *testing.T) {
+			c := controller{cfg: profile{Settings: sample(), Revision: "one"}, dir: t.TempDir()}
+			c.work = func(_ context.Context, report func(archive.Progress)) error {
+				report(archive.Progress{Phase: "recheck", Count: 4, Total: 12, Snapshot: &archive.Summary{
+					Entries: []archive.Entry{{ID: "a", State: "verified"}, {ID: "b", State: "missing"}, {ID: "c", State: "missing"}, {ID: "d", State: "mismatch"}},
+					Stamps:  map[string]bool{"a": true}, Pending: 3,
+				}})
+				return archive.ErrVerify
+			}
+			c.handle(context.Background(), trigger)
+			c.wg.Wait()
+			v := c.live(context.Background())
+			if v.Phase != "mismatch" || v.Dashboard.AuditMissing != 2 || v.Dashboard.AuditDifferent != 1 || v.ReportReady != fullAudit(trigger) {
+				t.Fatal("incorrect audit totals", v.Dashboard)
+			}
+			c.work = func(context.Context, func(archive.Progress)) error { return archive.ErrEmpty }
+			c.handle(context.Background(), "start")
+			c.wg.Wait()
+			if c.dash.AuditMissing != 0 || c.dash.AuditDifferent != 0 {
+				t.Fatal("stale audit counts")
+			}
+		})
+	}
+}

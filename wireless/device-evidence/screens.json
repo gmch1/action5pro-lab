@@ -48,20 +48,20 @@
     "tools/screens.py": "19b784d90239602a4003aa3b60da625867ff7282da30ed2cb59e404aa18c4f2d"
   },
   "web": {
-    "camera-backup/cmd/camerad/site.zip": "773e5105316d984aa4c16f5578e45b2df81c3440af9d7c338bafd375c0e31a25",
-    "camera-backup/test_phone.py": "b61d4200edcf2add7e77e15f8cb410f0fcc2c68639a5b02dbfcfc76c24d4b212",
+    "camera-backup/cmd/camerad/site.zip": "5e690eb8840bef474b3bb9952a6eccda1dd655f9a6cff551c2e00797af453313",
+    "camera-backup/test_phone.py": "f413557cf020c3f5431991b99d8727301a9a29dd0b5543ad90c3a5876a968b82",
     "camera-web/components/CameraArt.jsx": "c83cf04b091781811047a05d1fd1c1b59340877b24c2f75b4a0e1dd8fe5e5977",
-    "camera-web/components/Dashboard.jsx": "fb60fb7b945d577fe9f3d28c551d494e8dac47f987fc6d459a66dfd8ca2181f1",
-    "camera-web/components/Library.jsx": "927344fc80b79d8b141e2f614fbb125d6ad5b2e68a475b9f7a6ad437be905c52",
-    "camera-web/components/Settings.jsx": "2867dd4230c14438f7c44927d1e85f687bfa52e1325879b8423eae4e8e25b9a4",
-    "camera-web/components/shared.js": "837acfe20978b8c4669470ca2e36eb329942c717097d267b105acd5aa1808f9c",
+    "camera-web/components/Dashboard.jsx": "04c24c83f0ba2ef26049c394e5aa1e7ccd3ad055f81a83ebd33c56730e8ccb73",
+    "camera-web/components/Library.jsx": "d53b950ae3feeba1bdbd7f1305a583539fe412e77c897dd6be4402f635a51af1",
+    "camera-web/components/Settings.jsx": "fe99a9a2568eb3ecdb7308ba3d6ca505d5e7cd5f650b1ac384169cd8a5010052",
+    "camera-web/components/shared.js": "9601bea209cf05884134e61213ee3abfac0c62d7d85298956ea7057907440df0",
     "camera-web/next.config.mjs": "66e83f6512fac5f8851815a395cda29980c5f85ddcb9cd10fb523910aa80882b",
     "camera-web/pack.py": "7c8b4073ab5c5adb0774d5b27520bb5934ad7342a217a54af589347671d368b3",
     "camera-web/package-lock.json": "51027e58fc61070f69ed1ba4f07a807f74bd618c4bff4ce01c00251c4d6b9057",
     "camera-web/package.json": "19ea6c01d63997ad04690abc372e21e10ee9b94107f830130c3dca0f4d066bea",
     "camera-web/pages/_app.jsx": "146cfae26ef95522a3023540f59cb2370a93a9d1244d1d229037e618fddd77e3",
     "camera-web/pages/en.jsx": "e3a2087108e5dbd09fc49f0c15b319af533acf485733c651566d6a354ea546ce",
-    "camera-web/pages/index.jsx": "42b4b34b77b9aab0e07fa672a3bc415220ccce6befd8bc116c61bd342a28f8aa",
+    "camera-web/pages/index.jsx": "d6eedb7c14e72015814906dfdc56224699a499aed5c6bb670af2a40404c6bd80",
     "camera-web/screens/camera.png": "9dbd81b8bb236bca75ce42f753ea4250849597670c9b0a817d237be8d0b1e94e",
     "camera-web/screens/desktop.png": "ff4dff99d3c847ffd7af9db0bb79aa2e203dc9ff1feecd70fe694653ab299d2d",
     "camera-web/screens/empty.png": "3e2b8456e1918926532794d6b7b8430b95f6e7e07fb166d5db49e2528bdfa72e",
@@ -70,6 +70,6 @@
     "camera-web/screens/pair.png": "f9e689c9bf33e5d4e3f6b3fa7c444746cabc301defe1f4e01bff56e66b9e4bd6",
     "camera-web/screens/phone.png": "b758cb601db234643ca0a8a754c12dd8e870814d3be9494789a1da1d2fed01a5",
     "camera-web/screens/settings.png": "417ee39897a4b87a73cab0f6bbeeeb936b44088873c180723bb22ababf7ff911",
-    "camera-web/styles.css": "a132acc2eab4c8acd74dc113dd75dbcd1175086a28a7038a26326dc53890b0fe"
+    "camera-web/styles.css": "cdb1ae9df05d046136e1d5820af194633d1562dca9df713f53330451e9db7a67"
   }
 }

@@ -163,6 +163,15 @@ func (s Settings) routeToMirror(ssid string) bool {
 	return s.MirrorHost != "" && s.MirrorSSID != "" && s.MirrorSSID == ssid
 }
 
+// A speed test writes one temporary file. When both destinations are
+// selected, the Network page explicitly labels it as a primary NAS test.
+func (s Settings) speedTarget(ssid string) Settings {
+	if s.routeToMirror(ssid) {
+		return s.secondary()
+	}
+	return s
+}
+
 func (s Settings) targetSlots(ssid string) []int {
 	if s.MirrorHost == "" {
 		return []int{0}

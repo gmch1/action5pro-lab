@@ -12,6 +12,32 @@ import {
 } from "lucide-react";
 import { useApp, size, stamp, describe, download } from "./shared";
 
+function mediaLabel(t, d) {
+  if (!d.Media) return describe(t, d.Message);
+  const { Width, Height, Duration, FPS, Channels, SampleRate } = d.Media;
+  const fields = [];
+  if (Width && Height) fields.push(`${Width} × ${Height}`);
+  if (Duration) {
+    const seconds = Math.round(Duration * 100) / 100;
+    if (seconds < 60) fields.push(t(`${seconds} 秒`, `${seconds} s`));
+    else {
+      const total = Math.round(seconds);
+      const mm = Math.floor(total / 60),
+        ss = total % 60;
+      fields.push(
+        t(
+          `${mm} 分${ss ? " " + ss + " 秒" : ""}`,
+          `${mm} min${ss ? " " + ss + " s" : ""}`,
+        ),
+      );
+    }
+  }
+  if (FPS) fields.push(`${Number(FPS.toFixed(2))} fps`);
+  if (SampleRate) fields.push(`${SampleRate / 1000} kHz`);
+  if (Channels) fields.push(t(`${Channels} 声道`, `${Channels} ch`));
+  return fields.join(" · ") || describe(t, "no_details");
+}
+
 function MediaRow({ entry: x, checked, toggle }) {
   const { api, run, diagnostic, blocked, t } = useApp();
   const [image, setImage] = useState(""),
@@ -71,8 +97,8 @@ function MediaRow({ entry: x, checked, toggle }) {
                 ? setInfo("")
                 : run(async () => {
                     const d = (await diagnostic("details", { ID: x.ID }))
-                      .Diagnostic.Message;
-                    setInfo(d.includes("×") ? d : describe(t, d));
+                      .Diagnostic;
+                    setInfo(mediaLabel(t, d));
                   })
             }
           >
@@ -111,16 +137,29 @@ export function Library() {
     [report, setReport] = useState(null),
     [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(auditOpen);
+  const [removal, setRemoval] = useState("");
+  const day = (x) => stamp(x.Modified).slice(0, 10);
+  const folder = (x) => x.Name.slice(0, x.Name.lastIndexOf("/") + 1);
   const hasCard = live.Storage?.some((m) => m.Name === "SD");
   const hasInternal = live.Storage?.some((m) => m.Name === "Internal");
+  function updateFiles(list) {
+    const keys = new Set(list.map((x) => x.ID));
+    setPicked((prev) => new Set([...prev].filter((k) => keys.has(k))));
+    // A removed day/folder has no option left. Don't keep applying a hidden filter.
+    setFilters((prev) => {
+      const next = { ...prev };
+      if (prev.day && !list.some((x) => day(x) === prev.day)) delete next.day;
+      if (prev.folder && !list.some((x) => folder(x) === prev.folder))
+        delete next.folder;
+      return next;
+    });
+    setFiles(list);
+    setPage(0);
+  }
   async function reload() {
     setLoading(true);
     try {
-      const list = await api("files");
-      const keys = new Set(list.map((x) => x.ID));
-      setPicked((prev) => new Set([...prev].filter((k) => keys.has(k))));
-      setFiles(list);
-      setPage(0);
+      updateFiles(await api("files"));
     } finally {
       setLoading(false);
     }
@@ -144,8 +183,6 @@ export function Library() {
       current = false;
     };
   }, [open, live.ReportReady, live.ControlKey]);
-  const day = (x) => stamp(x.Modified).slice(0, 10);
-  const folder = (x) => x.Name.slice(0, x.Name.lastIndexOf("/") + 1);
   const matches = files.filter(
     (x) =>
       (!filters.day || day(x) === filters.day) &&
@@ -157,6 +194,7 @@ export function Library() {
   const selected = files.filter((x) => picked.has(x.ID)),
     outside = picked.size - items.filter((x) => picked.has(x.ID)).length;
   function pick(rows) {
+    setRemoval("");
     const next = new Set(picked);
     for (const x of rows) if (next.size < 512) next.add(x.ID);
     setPicked(next);
@@ -227,8 +265,23 @@ export function Library() {
       throw Error(
         t("未确认删除，请检查机身。", "Check the camera for the result."),
       );
-    setPicked(new Set());
-    await reload();
+    updateFiles(files.filter((file) => file.ID !== x.ID));
+    try {
+      await reload();
+      setRemoval(
+        t(
+          "已删除相机上的原片，NAS 备份已保留。",
+          "Removed the original. The NAS copy remains.",
+        ),
+      );
+    } catch {
+      setRemoval(
+        t(
+          "原片已删除，列表未更新。请点「刷新」。",
+          "Original removed. Refresh the file list.",
+        ),
+      );
+    }
   }
   return (
     <div className="stack">
@@ -409,6 +462,7 @@ export function Library() {
           <Trash2 />
           {t("删除相机上的一个原片", "Remove one original")}
         </summary>
+        {removal && <p role="status">{removal}</p>}
         <p>
           {t(
             "请先点「检查备份」，再选一个已核验的文件。相机会再次检查副本，输入完整文件名后永久删除原片。请确保另有独立备份。",
@@ -418,7 +472,10 @@ export function Library() {
         <button
           className="danger"
           disabled={
-            blocked || selected.length !== 1 || selected[0].State !== "verified"
+            blocked ||
+            !live.CanPrepareRelease ||
+            selected.length !== 1 ||
+            selected[0].State !== "verified"
           }
           onClick={() => run(release)}
         >

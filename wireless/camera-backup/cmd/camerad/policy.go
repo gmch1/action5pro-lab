@@ -13,6 +13,7 @@ type diagnostic struct {
 	Message string
 	Mbps    float64
 	Names   []string
+	Media   *mediaDetails `json:",omitempty"`
 }
 
 func (s Settings) inWindow(t time.Time) bool {

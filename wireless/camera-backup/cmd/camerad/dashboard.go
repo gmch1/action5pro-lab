@@ -21,6 +21,7 @@ type totals struct {
 type dashboard struct {
 	totals
 	Pending                       int
+	AuditMissing, AuditDifferent  int
 	PendingBytes, Free, Rate, ETA int64
 	Files                         int
 	Scanned                       bool
@@ -87,6 +88,18 @@ func (c *controller) loadDashboard() {
 	}
 }
 func (c *controller) finishRecord(phase string) error {
+	// A missing copy and a corrupt copy both fail verification. Report the
+	// distinction once, using the merged results for the requested scope.
+	if phase == "mismatch" && auditing(c.trigger) && c.complete != nil {
+		for _, entry := range c.complete.Entries {
+			switch entry.State {
+			case "missing":
+				c.dash.AuditMissing++
+			case "mismatch":
+				c.dash.AuditDifferent++
+			}
+		}
+	}
 	c.last.totals = c.dash.totals
 	c.last.Duration = max(0, c.last.At-c.last.Started)
 	if phase == "empty" {

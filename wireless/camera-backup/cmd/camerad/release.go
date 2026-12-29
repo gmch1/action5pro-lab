@@ -20,8 +20,13 @@ type ticket struct {
 	expires               time.Time
 }
 
+func (c *controller) canPrepareRelease() bool {
+	return c.pair != nil && !c.lab && !c.pausedJob() && c.last.Phase == "verified" &&
+		c.last.Trigger == "audit" && c.last.Revision == c.cfg.Revision && c.cfg.validate() == nil
+}
+
 func (c *controller) prepareRelease(parent context.Context, idKey, owner string) bool {
-	if owner == "" || c.pair == nil || c.pausedJob() || c.cfg.validate() != nil || c.lab || c.last.Phase != "verified" || c.last.Trigger != "audit" || c.last.Revision != c.cfg.Revision {
+	if owner == "" || !c.canPrepareRelease() {
 		return false
 	}
 	var selected archive.Entry

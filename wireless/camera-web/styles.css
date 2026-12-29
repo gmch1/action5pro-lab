@@ -799,6 +799,7 @@ progress::-moz-progress-bar {
   background: none;
 }
 .pairPage {
+  min-height: 100vh;
   min-height: 100dvh;
   display: flex;
   flex-direction: column;

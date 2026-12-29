@@ -362,10 +362,19 @@ export function Config() {
       )}
       {results && (
         <div className="results">
-          {!results.names.length && (
+          {results.action === "discover" ? (
             <small>
-              {t("没有找到，请手动填写。", "Nothing found. Enter manually.")}
+              {t(
+                "没看到你的 NAS？可以直接填写 IP 地址。",
+                "NAS not listed? Enter its IP address manually.",
+              )}
             </small>
+          ) : (
+            !results.names.length && (
+              <small>
+                {t("没有找到，请手动填写。", "Nothing found. Enter manually.")}
+              </small>
+            )
           )}
           {results.names.map((n) => (
             <button type="button" key={n} onClick={() => choose(n)}>
@@ -584,6 +593,7 @@ export function Config() {
 export function Network() {
   const {
     live: v,
+    saved,
     form,
     setForm,
     t,
@@ -636,7 +646,10 @@ export function Network() {
               <Search />
               {t("搜索 NAS", "Find NAS")}
             </button>
-            <button disabled={blocked} onClick={() => probe("speed")}>
+            <button
+              disabled={blocked || !saved.Host}
+              onClick={() => probe("speed")}
+            >
               <Gauge />
               {t("读写测速", "Speed test")}
             </button>
@@ -646,14 +659,6 @@ export function Network() {
           )}
           {result?.Message === "discover" && (
             <div className="results">
-              {!result.Names?.length && (
-                <small>
-                  {t(
-                    "没找到 NAS，请到设置里填写地址。",
-                    "Enter the IP manually in Settings.",
-                  )}
-                </small>
-              )}
               {result.Names?.map((host) => (
                 <button
                   key={host}
@@ -665,13 +670,26 @@ export function Network() {
                   {host}
                 </button>
               ))}
+              <button className="text" onClick={() => go(4)}>
+                {t("手动填写 NAS 地址", "Enter NAS address manually")}
+              </button>
             </div>
           )}
           <small>
-            {t(
-              "测速会在备份文件夹写入、读回并移除 2 MB 的测试文件。",
-              "Speed test writes, reads and removes a 2 MB file.",
-            )}
+            {!saved.Host
+              ? t(
+                  "设置备份位置后即可测速。",
+                  "Set up a destination to enable the speed test.",
+                )
+              : saved.MirrorHost && !saved.MirrorSSID
+                ? t(
+                    "只测第一台 NAS。会写入、读回并移除 2 MB 的测试文件。",
+                    "Tests the first NAS only. Writes, reads and removes a 2 MB file.",
+                  )
+                : t(
+                    "测速会在备份文件夹写入、读回并移除 2 MB 的测试文件。",
+                    "Speed test writes, reads and removes a 2 MB file.",
+                  )}
           </small>
         </Fields>
         <Fields icon={Wifi} title={t("连接 Wi-Fi", "Join Wi-Fi")}>
