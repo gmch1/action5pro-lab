@@ -13,6 +13,7 @@
 #include <sys/stat.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <time.h>
 #ifndef AC_REAL_IMAGE_PLUGIN
 #define AC_REAL_IMAGE_PLUGIN "/usr/lib/libgui_image_loader.so"
 #endif
@@ -44,7 +45,10 @@ static void user_event(void *unused,int32_t *changed) {
     void *root=NULL;
     memcpy(&root,ew_context,sizeof(root));
     atomic_store(&ac_status.root_ready,root!=NULL);
-    if(root && menu_mode)ac_ui_tick(ew_context,changed);
+    if(root && menu_mode){
+        ac_ui_tick(ew_context,changed);
+        ac_status.completed_ticks++;
+    }
 }
 
 static void *report_worker(void *unused) {
@@ -70,8 +74,12 @@ static void *report_worker(void *unused) {
         }
 #endif
         char buffer[1024];
-        int n=snprintf(buffer,sizeof(buffer),"{\"pid\":%ld,\"attached\":%d,\"callback_ticks\":%lu,\"ew_update_cycle\":%u,\"callback_tid\":%ld,\"root_ready\":%d,\"panel_visible\":%d,\"menu_attached\":%d,\"clicks\":%d,\"entries\":%d,\"closes\":%d,\"menu_loads\":%d,\"native_items\":%d,\"width\":%d,\"height\":%d,\"control_found\":%d,\"touch_hits\":%d,\"command_result\":%d,\"error\":%d,\"nas\":%d,\"battery\":%d,\"free_gib\":%d,\"wireless\":%d,\"job\":%lu}\n",
-            (long)getpid(),atomic_load(&attached),atomic_load(&ac_status.callback_ticks),atomic_load(&ac_status.ew_update_cycle),atomic_load(&ac_status.callback_tid),atomic_load(&ac_status.root_ready),atomic_load(&ac_status.panel_visible),atomic_load(&ac_status.menu_attached),atomic_load(&ac_status.clicks),atomic_load(&ac_status.entries),atomic_load(&ac_status.closes),atomic_load(&ac_status.menu_loads),atomic_load(&ac_status.native_items),atomic_load(&ac_status.root_width),atomic_load(&ac_status.root_height),atomic_load(&ac_status.control_found),atomic_load(&ac_status.touch_hits),atomic_load(&ac_status.command_result),ac_status.error,ac_status.nas,ac_status.battery,ac_status.free_gib,ac_status.wireless,(unsigned long)ac_status.job);
+        struct timespec sample;
+        if(clock_gettime(CLOCK_MONOTONIC,&sample)){usleep(500000);continue;}
+        unsigned long ms=(unsigned long)sample.tv_sec*1000+sample.tv_nsec/1000000;
+        int n=snprintf(buffer,sizeof(buffer),"{\"pid\":%ld,\"attached\":%d,\"callback_ticks\":%lu,\"ew_update_cycle\":%u,\"callback_tid\":%ld,\"root_ready\":%d,\"panel_visible\":%d,\"menu_attached\":%d,\"clicks\":%d,\"entries\":%d,\"closes\":%d,\"menu_loads\":%d,\"native_items\":%d,\"width\":%d,\"height\":%d,\"control_found\":%d,\"touch_hits\":%d,\"command_result\":%d,\"error\":%d,\"nas\":%d,\"battery\":%d,\"free_gib\":%d,\"wireless\":%d,\"job\":%lu,\"completed_ticks\":%lu,\"scan_ticks\":%lu,\"monotonic_ms\":%lu,\"preview_idle\":%d,\"playback\":%d,\"shutting_down\":%d,\"ui_protocol\":1}\n",
+            (long)getpid(),atomic_load(&attached),atomic_load(&ac_status.callback_ticks),atomic_load(&ac_status.ew_update_cycle),atomic_load(&ac_status.callback_tid),atomic_load(&ac_status.root_ready),atomic_load(&ac_status.panel_visible),atomic_load(&ac_status.menu_attached),atomic_load(&ac_status.clicks),atomic_load(&ac_status.entries),atomic_load(&ac_status.closes),atomic_load(&ac_status.menu_loads),atomic_load(&ac_status.native_items),atomic_load(&ac_status.root_width),atomic_load(&ac_status.root_height),atomic_load(&ac_status.control_found),atomic_load(&ac_status.touch_hits),atomic_load(&ac_status.command_result),ac_status.error,ac_status.nas,ac_status.battery,ac_status.free_gib,ac_status.wireless,(unsigned long)ac_status.job,
+            ac_status.completed_ticks,ac_status.scan_ticks,ms,ac_status.preview_idle,ac_status.playback,ac_status.shutting_down);
         /* Publish complete snapshots on tmpfs. */
         int fd;
         if(n>0 && n<(int)sizeof(buffer) && (n!=last_len || memcmp(buffer,last_status,(size_t)n))) {

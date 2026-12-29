@@ -14,7 +14,8 @@ _Static_assert(sizeof(AcSlot)==16,"EW slot ABI");
 typedef void (*AcUserEvent)(void *,int32_t *);
 
 typedef struct {
-    _Atomic unsigned long callback_ticks;
+    _Atomic unsigned long callback_ticks,completed_ticks,scan_ticks;
+    _Atomic int preview_idle,shutting_down;
     _Atomic uint32_t ew_update_cycle;
     _Atomic long callback_tid;
     _Atomic int root_ready;

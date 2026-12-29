@@ -104,6 +104,20 @@ def recover():
     run('systemctl','stop',GUARD+'.timer',check=False)
 
 
+def stop_service():
+    # Only a managed in-place deployment may preserve an explicit STA lease.
+    # Never suppress recovery of a temporary backup connection.
+    if (LEASE/'manual').is_file():
+        try:
+            data=json.loads(Path('/data/ac204-nas/transaction.json').read_text())
+            if (data.get('keep_manual') is True and data.get('action')=='install' and
+                    data.get('boot_id')==Path('/proc/sys/kernel/random/boot_id').read_text().strip()):
+                return
+        except (OSError,ValueError,AttributeError):
+            pass
+    recover()
+
+
 def start_station():
     # Do not disconnect another STA or an active Mimo session.
     if mode()!='AP' or run('iw','dev','wlan0','station','dump').strip():
@@ -259,6 +273,8 @@ if __name__=='__main__':
             hotspot()
         elif sys.argv[1:] == ['scan']:
             scan()
+        elif sys.argv[1:] == ['stop']:
+            stop_service()
         elif sys.argv[1:] == ['recover']:
             recover()
         else:

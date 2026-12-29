@@ -1,316 +1,827 @@
-"""Versioned installation for one known AC204 build. Never modify vendor GUI files."""
-from pathlib import Path
-import hashlib
+"""AC204 release/transaction coordinator. Runs locally on the camera.
+
+The installer symlink points to a verified copy of the recovery code outside
+current. It can restore the last confirmed release without importing candidate
+code. Only the deploy job owns deploy.lock; service start hooks never take it.
+"""
+
 import json
 import os
+import re
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
-BASE = Path('/data/ac204-nas')
-RUN = Path('/run/ac204-nas-ui')
-APP = BASE/'current'
-UNIT = Path('/etc/systemd/system/ac204-nas.service')
-HOOK = Path('/etc/init.post_boot.sh')
 SELF = Path(__file__).resolve().parent
-RUNTIME = ('camera_state.py','power.py','session.py','menu.so','network.py')
-FILES = RUNTIME + ('camerad','manage.py','ac204-nas.service','LICENSE.AlliotTech')
-BLOCK = b"""
-# >>> AC204 NAS managed boot >>>
-(systemctl daemon-reload && systemctl --no-block start ac204-nas.service) || :
-# <<< AC204 NAS managed boot <<<
-"""
+if __package__:
+    from . import diagnose as d
+    from . import panel_guard as panel
+else:
+    if os.geteuid() or SELF.stat().st_uid or SELF.stat().st_mode & 0o077:
+        raise SystemExit("untrusted installer directory")
+    sys.path.insert(0, str(SELF))
+    import diagnose as d
+    import panel_guard as panel
+
+FILES, BLOCK = d.FILES, d.BLOCK
+require, run, ctl = d.require, d.command, d.ctl
+gui = panel.gui
+PY = "/usr/bin/python3"
+SCRIPT = "/data/ac204-nas/installer/manage.py"
+STOP_RULE = b"[Service]\nExecStopPost=\n"
+PHASES = ("prepared", "quiesced", "switched", "probing", "committed", "uninstall")
 
 
-def require(value, reason):
-    if not value:
-        raise RuntimeError(reason)
-
-
-def run(*args, check=True, timeout=35):
-    return subprocess.run(args, stdout=subprocess.PIPE, check=check, timeout=timeout).stdout.strip()
-
-
-def ctl(*args, **kw):
-    return run('systemctl',*args,**kw)
-
-
-def digest(path):
-    return hashlib.sha256(path.read_bytes()).hexdigest()
-
-
-def baseline(path):
-    require(path.is_dir() and not path.is_symlink() and path.stat().st_uid==0 and
-            not path.stat().st_mode & 0o077, 'directory permissions')
-
-
-def atomic(path,content,mode=0o600):
-    fd,name=tempfile.mkstemp(dir=path.parent)
+def sync_dir(path):
+    fd = os.open(path, os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        with os.fdopen(fd,'wb') as f:
-            os.fchmod(fd,mode)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def atomic(path, content, mode=0o600):
+    fd, name = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "wb") as f:
+            os.fchmod(fd, mode)
             f.write(content)
             f.flush()
-            os.fsync(fd)
-        os.replace(name,path)
-        d=os.open(path.parent,os.O_DIRECTORY)
-        try:
-            os.fsync(d)
-        finally:
-            os.close(d)
+            os.fsync(f)
+        os.replace(name, path)
+        sync_dir(path.parent)
     finally:
         Path(name).unlink(missing_ok=True)
 
 
-def boot(data,enable):
-    require(data.count(BLOCK)<=1,'duplicate boot block')
-    plain=data.replace(BLOCK,b'')
-    require(b'AC204 NAS managed boot' not in plain,'foreign boot edits')
-    return plain+BLOCK if enable else plain
+def unlink(path):
+    if d.exists(path):
+        path.unlink()
+        sync_dir(path.parent)
 
 
-def set_boot(enable):
-    require(HOOK.is_file() and not HOOK.is_symlink(),'boot hook missing')
-    before=HOOK.read_bytes()
-    after=boot(before,enable)
-    if after!=before:
-        run('sh','-n',str(HOOK))
-        atomic(HOOK,after,HOOK.stat().st_mode&0o777)
-        try:
-            run('sh','-n',str(HOOK))
-        except Exception:
-            atomic(HOOK,before,HOOK.stat().st_mode&0o777)
-            raise
+def link(target, path):
+    tmp = path.parent / (".link-" + os.urandom(8).hex())
+    tmp.symlink_to(target)
+    try:
+        os.replace(tmp, path)
+        sync_dir(path.parent)
+    finally:
+        tmp.unlink(missing_ok=True)
 
 
-def verify(release):
-    baseline(release)
-    manifest=json.loads((release/'manifest.json').read_text())
-    require(set(manifest)==set(FILES),'bad manifest')
-    for name in FILES:
-        f=release/name
-        require(not f.is_symlink() and digest(f)==manifest[name],name)
-    require(digest(Path('/usr/bin/dji_gui_on_disp0'))=='30eb933b1c2315984e150885124d277c13c1cef3194ba6c08cb3d4d1f6656db1','firmware changed')
-    require(digest(Path('/etc/disp0_plugins_config.json'))=='b196b2bd7415a2c4a4970a9292aac7e3b5b01e7f822aad4098aceed2ba6a41cf','GUI config changed')
+def boot(data, enable, block=BLOCK):
+    kind = d.boot_kind(data)
+    require(kind != "conflict", "foreign boot edits")
+    current = {"managed": BLOCK, "legacy": d.OLD_BLOCK}.get(kind)
+    plain = data.replace(current, b"") if current else data
+    if not enable:
+        return plain
+    # Never append an unreachable block beyond an unconditional shell exit.
+    exits = list(re.finditer(rb"(?m)^[ \t]*(?:exec|return|exit)\b[^\n]*", plain))
+    if exits:
+        last = exits[-1]
+        require(
+            len(exits) == 1 and last.group().strip() == b"exit 0" and not plain[last.end() :].strip(),
+            "nonstandard boot script",
+        )
+        return plain[: last.start()] + block + plain[last.start() :]
+    return plain + block
+
+
+def set_boot(kind):
+    d.regular(d.HOOK, 1 << 20)
+    before = d.HOOK.read_bytes()
+    after = boot(before, kind != "off", d.OLD_BLOCK if kind == "legacy" else BLOCK)
+    if after == before:
+        return
+    for code in (before, after):
+        subprocess.run(["sh", "-n"], input=code, check=True, timeout=5)
+    require(d.HOOK.read_bytes() == before, "boot script changed")
+    atomic(d.HOOK, after, d.HOOK.stat().st_mode & 0o777)
+    require(d.HOOK.read_bytes() == after, "boot hook write failed")
+
+
+def ensure_runtime():
+    d.RUN.mkdir(mode=0o700, exist_ok=True)
+    d.private_dir(d.RUN)
 
 
 def stage():
-    verify(APP.resolve())
-    RUN.mkdir(mode=0o700,exist_ok=True)
-    baseline(RUN)
-    for name in RUNTIME:
-        atomic(RUN/name,(APP/name).read_bytes(),0o700 if name=='menu.so' else 0o600)
-    (RUN/'pair').unlink(missing_ok=True)
+    """ExecStartPre. Do not replace the inode of a running compatible menu."""
+    release = d.current()
+    require(release == SELF, "worker release changed")
+    m = d.manifest(release)
+    d.firmware()
+    d.conflicts()
+    ensure_runtime()
+    if d.exists(d.TXN):
+        tx = read_tx()
+        require(
+            tx["action"] == "install" and release.name in (tx["before"], tx["after"]),
+            "unexpected transaction during startup",
+        )
+    for name in d.RUNTIME:
+        path = d.RUN / name
+        mode = 0o700 if name == "menu.so" else 0o600
+        if d.exists(path):
+            info = d.regular(path)
+            if info.st_mode & 0o777 == mode and d.digest(path) == m[name]:
+                continue
+            if name == "menu.so":
+                require(d.gui_identity()[2] == "stock", "active plugin file cannot be replaced")
+        atomic(path, (release / name).read_bytes(), mode)
+    (d.RUN / "pair").unlink(missing_ok=True)
 
 
-def gui(action):
-    return run('/usr/bin/python3','-I','-B',str(RUN/'session.py'),action)
+def publish(source, m):
+    target = d.release_path(d.release_id((source / "manifest.json").read_bytes()))
+    if source == target:
+        return target
+    require(
+        source.parent == d.BASE and re.fullmatch(r"stage\.[a-zA-Z0-9_-]{6,40}", source.name),
+        "unexpected stage path",
+    )
+    if d.exists(target):
+        require(d.manifest(target) == m, "conflicting release")
+        shutil.rmtree(source)
+    else:
+        for name in (*m, "manifest.json"):
+            path = source / name
+            with path.open("rb") as f:
+                os.fchmod(f.fileno(), 0o700 if name in ("menu.so", "camerad") else 0o600)
+                os.fsync(f)
+        sync_dir(source)
+        os.rename(source, target)
+    sync_dir(d.BASE)
+    require(d.manifest(target) == m, "release changed")
+    return target
+
+
+def prepare_helper(release, m):
+    """Keep recovery independent of the candidate, even on first migration."""
+    target = d.BASE / d.helper_id(m)
+    if not d.exists(target):
+        tmp = Path(tempfile.mkdtemp(dir=d.BASE, prefix=".helper-"))
+        try:
+            for name in d.SUPPORT:
+                atomic(tmp / name, (release / name).read_bytes())
+            sync_dir(tmp)
+            os.rename(tmp, target)
+            sync_dir(d.BASE)
+        finally:
+            if tmp.exists():
+                shutil.rmtree(tmp)
+    d.helper_manifest(target)
+    if d.exists(d.MANAGER):
+        if d.helper() == target:
+            return target
+    link(target, d.MANAGER)
+    return target
 
 
 def active_gui():
-    pid=int(ctl('show','gui','--value','-p','MainPID'))
-    return bool(pid and str(RUN)+'/' in Path(f'/proc/{pid}/maps').read_text())
-
-
-def status():
-    with socket.socket(socket.AF_UNIX) as peer:
-        peer.settimeout(2)
-        peer.connect(str(RUN/'backup.sock'))
-        peer.sendall(b'status\n')
-        response=peer.recv(128).split()
-        require(len(response)==6 and response[0]==b'v1','backend protocol')
-        return response[1].decode()
-
-
-def panel():
-    if active_gui():
-        return
-    status()
-    gui('check')
-    state=run('/usr/bin/python3','-I','-B',str(RUN/'camera_state.py'))
-    require(b'"state": [3, 0]' in state,'camera busy')
-    try:
-        gui('menu')
-        a=json.loads((RUN/'status.json').read_text())
-        retire=Path('/sys/class/drm/sde-crtc-0/retire_frame_event')
-        first=retire.read_text()
-        time.sleep(2)
-        b=json.loads((RUN/'status.json').read_text())
-        require(b['pid']==a['pid'] and b['callback_ticks']>a['callback_ticks'] and
-                retire.read_text()!=first and not b['error'],'display inactive')
-        gui('keep')
-    except Exception:
-        gui('rollback')
-        raise
-
-
-def link(release):
-    temp=BASE/'.next'
-    temp.unlink(missing_ok=True)
-    temp.symlink_to(release)
-    os.replace(temp,APP)
-
-
-def idle():
-    if (RUN/'backup.sock').exists():
-        require(status() not in ('connecting','scan','upload','verify','recheck','restoring','stopping','pairing','countdown','validating','powerdown'),'backup busy')
-    if (RUN/'session.py').exists():
-        gui('check')
+    return d.gui_identity()[2] != "stock"
 
 
 def retire_guard():
-    # A trial's timer may outlive rollback. Never disarm a still-loaded overlay.
-    timer='nas-ui-rollback.timer'
-    if ctl('is-active',timer,check=False) not in (b'active',b'activating'):
+    # Legacy, unnumbered trial timer. Never retire a live or foreign overlay.
+    timer = "nas-ui-rollback.timer"
+    if ctl("is-active", timer, check=False) not in (b"active", b"activating"):
         return
-    require(not active_gui(),'GUI still loaded')
-    command=ctl('show','nas-ui-rollback.service','-p','ExecStart','--value')
-    require(b'argv[]=/usr/bin/python3 -I -B /run/ac204-nas-ui/session.py rollback ;' in command,
-            'unrecognized rollback timer')
-    ctl('stop',timer)
+    require(not active_gui(), "GUI still loaded")
+    command = ctl("show", "nas-ui-rollback.service", "-p", "ExecStart", "--value")
+    require(
+        b"argv[]=/usr/bin/python3 -I -B /run/ac204-nas-ui/session.py rollback ;" in command,
+        "unrecognized rollback timer",
+    )
+    ctl("stop", timer)
+
+
+def guarded_stop(name, expected):
+    props = d.props(name, "LoadState", "ActiveState", "ExecStart", "MainPID", "FragmentPath")
+    if props.get("ActiveState") in ("active", "activating", "reloading", "deactivating"):
+        require(expected in props.get("ExecStart", ""), "unknown service: " + name)
+        ctl("stop", name)
+
+
+def stop_monitor():
+    guarded_stop(panel.GUARD, SCRIPT + " guard ")
+
+
+def launch_monitor(release, startup=False):
+    if not (release / "panel_guard.py").is_file():
+        return
+    mode = "startup" if startup else "observe"
+    stop_monitor()
+    panel.REPORT.unlink(missing_ok=True)
+    run(
+        "/usr/bin/systemd-run",
+        "--quiet",
+        "--collect",
+        "--unit=" + panel.GUARD,
+        "--property=UMask=0077",
+        "--property=Restart=on-failure",
+        "--property=RestartSec=10s",
+        "--property=LimitCORE=0",
+        PY,
+        "-I",
+        "-B",
+        SCRIPT,
+        "guard",
+        mode,
+        release.name,
+    )
+    end = time.monotonic() + 8
+    while time.monotonic() < end:
+        if panel.REPORT.exists():
+            data = json.loads(panel.REPORT.read_text())
+            if data.get("release") == release.name:
+                return
+        time.sleep(0.2)
+    raise RuntimeError("monitor not ready")
+
+
+def stop_legacy_timer():
+    if ctl("is-active", "ac204-nas-panel.timer", check=False) in (b"active", b"activating"):
+        props = d.props("ac204-nas-panel.service", "ExecStart")
+        require(
+            "/data/ac204-nas/current/manage.py panel" in props.get("ExecStart", ""),
+            "unknown panel timer",
+        )
+        ctl("stop", "ac204-nas-panel.timer")
+    guarded_stop("ac204-nas-panel.service", "/data/ac204-nas/current/manage.py panel")
 
 
 def stop_worker(keep_manual):
-    # The normal stop hook restores the AP. During an in-place upgrade it
-    # would cut the very SSH connection being used for deployment.
+    # Only the old worker needs a temporary override during migration.
+    # Current network.py checks the boot-bound transaction itself.
     if not keep_manual:
-        ctl('stop',UNIT.name,timeout=100)
+        ctl("stop", d.UNIT.name, timeout=100)
         return
-    drop=Path('/run/systemd/system')/(UNIT.name+'.d')/'91-ac204-upgrade.conf'
+    drop = Path("/run/systemd/system") / (d.UNIT.name + ".d") / "91-ac204-upgrade.conf"
     drop.parent.mkdir(exist_ok=True)
-    with drop.open('x') as f:
-        f.write('[Service]\nExecStopPost=\n')
+    with drop.open("xb") as f:
+        f.write(STOP_RULE)
     try:
-        ctl('daemon-reload')
-        require(not ctl('show',UNIT.name,'-p','ExecStopPost','--value'),'unexpected stop hook')
-        ctl('stop',UNIT.name,timeout=100)
+        ctl("daemon-reload")
+        require(not ctl("show", d.UNIT.name, "-p", "ExecStopPost", "--value"), "unexpected stop hook")
+        ctl("stop", d.UNIT.name, timeout=100)
     finally:
+        require(not drop.is_symlink() and drop.read_bytes() == STOP_RULE, "foreign network override")
         drop.unlink()
-        ctl('daemon-reload')
+        ctl("daemon-reload")
 
 
-def stop(keep_manual=False):
-    for name in ('ac204-nas-panel.timer','ac204-nas-panel.service'):
-        if ctl('is-active',name,check=False) in (b'active',b'activating'):
-            ctl('stop',name)
-    if active_gui():
-        gui('rollback')
-    retire_guard()
-    if UNIT.exists():
-        stop_worker(keep_manual)
-    if ctl('is-active','ac204-videos',check=False)==b'active':
-        ctl('stop','ac204-videos',timeout=100)
-    require(not (RUN/'network').exists() or keep_manual and (RUN/'network/manual').is_file(),'network recovery pending')
+def quiesce_worker(tx):
+    if not d.exists(d.UNIT):
+        return
+    verify_unit(tx)
+    legacy = b"network.py recover" in d.UNIT.read_bytes()
+    stop_worker(legacy and tx["keep_manual"] and (d.RUN / "network/manual").is_file())
+    require(
+        ctl("is-active", d.UNIT.name, check=False) not in (b"active", b"activating", b"deactivating"),
+        "worker still active",
+    )
 
 
-def install(enable):
-    verify(SELF)
-    idle()
-    old=APP.resolve() if APP.is_symlink() else None
+def start_worker(release, m):
+    ctl("daemon-reload")
+    ctl("start", d.UNIT.name)
+    end = time.monotonic() + 12
+    while time.monotonic() < end:
+        try:
+            info = d.check_release(release, m)
+            if "diagnose.py" not in m or bool(info["pending"]) == d.exists(d.TXN):
+                require(
+                    not info.get("fault") and info["phase"] not in ("save_failed", "restore_failed"),
+                    "worker recovery required",
+                )
+                return info
+        except (OSError, ValueError, RuntimeError):
+            pass
+        time.sleep(0.3)
+    raise RuntimeError("worker identity or health not confirmed")
+
+
+def preflight():
+    d.firmware()
+    d.conflicts()
+    require(not gui.attempt(), "unfinished GUI recovery")
+    require(not d.exists(panel.TRIAL_STOP), "trial stopped: repair explicitly")
+    require(
+        not d.exists(d.RUN / "network") or (d.RUN / "network/manual").is_file(),
+        "network transition or recovery pending",
+    )
+    require(
+        ctl("is-active", "ac204-videos.service", check=False) not in (b"active", b"activating"),
+        "temporary worker active",
+    )
+    require(
+        ctl("is-active", "nas-ui-rollback.timer", check=False) not in (b"active", b"activating"),
+        "trial rollback timer active",
+    )
+    current = d.current()
+    if current:
+        m = d.manifest(current)
+        require(d.UNIT.read_bytes() == (current / d.UNIT.name).read_bytes(), "modified system unit")
+        info = d.check_release(current, m)
+        require(not info.get("fault") and not info.get("pending"), "worker requires recovery")
+    else:
+        require(
+            not d.exists(d.UNIT)
+            and d.boot_kind(d.HOOK.read_bytes()) == "off"
+            and not d.exists(d.RUN / "backup.sock"),
+            "unowned installation",
+        )
+        m, info = None, None
+    require(d.gui_identity()[2] in ("stock", "menu"), "unexpected GUI mapping")
+    return current, m, info
+
+
+def compatible(old, new, info, manifest):
+    # The wire version and exact menu build must agree with a live, responsive
+    # instance. A matching filename alone must never authorize a hot update.
+    return bool(
+        old
+        and new
+        and info
+        and info.get("protocol") == 1
+        and "diagnose.py" in new
+        and old["menu.so"] == new["menu.so"]
+        and manifest.get("ui_protocol") == 1
+        and not manifest.get("error")
+    )
+
+
+def plan(before, old, after, new, info):
+    kind = d.gui_identity()[2]
+    if panel.disabled(after):
+        require(kind == "stock", "disable must drain the current menu first")
+        return "backend"
+    if kind == "menu":
+        require(before and d.digest(d.RUN / "menu.so") == old["menu.so"], "foreign GUI mapping")
+        d.confirm_panel(old["menu.so"])
+        if before == after:
+            return "unchanged"
+        state = json.loads((d.RUN / "status.json").read_text())
+        if compatible(old, new, info, state):
+            return "backend"
+    return "full"
+
+
+def read_previous():
+    path = d.BASE / "previous"
+    if not d.exists(path):
+        return None
+    d.regular(path, 64)
+    name = path.read_text().strip()
+    return d.release_path(name).name
+
+
+def set_previous(name):
+    if name:
+        atomic(d.BASE / "previous", d.release_path(name).name.encode())
+    else:
+        unlink(d.BASE / "previous")
+
+
+def journal(tx, phase):
+    state = {**tx, "phase": phase}
+    atomic(d.TXN, json.dumps(state, sort_keys=True).encode())
+    tx["phase"] = phase
+
+
+def read_tx():
+    d.regular(d.TXN, 65536)
+    tx = json.loads(d.TXN.read_text())
+    require(
+        tx.get("phase") in PHASES
+        and tx.get("action") in ("install", "uninstall")
+        and (tx["phase"] == "uninstall") == (tx["action"] == "uninstall")
+        and tx.get("old_boot") in ("managed", "legacy", "off")
+        and tx.get("boot") in ("managed", "off")
+        and re.fullmatch("[a-f0-9]{16}", tx.get("id", "")),
+        "unrecognized transaction",
+    )
+    for key in ("before", "after", "previous"):
+        if tx[key] is not None:
+            d.release_path(tx[key])
+    require(tx["before"] or tx["after"], "empty transaction")
+    return tx
+
+
+def new_tx(old, after, enable, mode):
+    units = {}
+    for release in (old, after):
+        if release:
+            units[release.name] = d.digest(release / d.UNIT.name)
+    return dict(
+        id=os.urandom(8).hex(),
+        action="install" if after else "uninstall",
+        before=old.name if old else None,
+        after=after.name if after else None,
+        previous=read_previous(),
+        old_boot=d.boot_kind(d.HOOK.read_bytes()),
+        boot="managed" if enable else "off",
+        units=units,
+        mode=mode,
+        keep_manual=bool(old and (d.RUN / "network/manual").is_file()),
+        boot_id=gui.BOOT_ID.read_text().strip(),
+    )
+
+
+def verify_unit(tx):
+    if d.exists(d.UNIT):
+        d.regular(d.UNIT, 65536)
+        require(d.digest(d.UNIT) in tx["units"].values(), "unrecognized unit during recovery")
+    current = d.current()
+    require(not current or current.name in (tx["before"], tx["after"]), "unrelated current release")
+
+
+def activate(tx, target):
+    verify_unit(tx)
+    if not target:
+        unlink(d.UNIT)
+        unlink(d.APP)
+        ctl("daemon-reload")
+        return
+    require(d.digest(target / d.UNIT.name) == tx["units"][target.name], "release unit changed")
+    link(target, d.APP)
+    atomic(d.UNIT, (target / d.UNIT.name).read_bytes(), 0o644)
+    ctl("daemon-reload")
+
+
+def wait_ready(release, m):
+    end = time.monotonic() + 5
+    while time.monotonic() < end:
+        info = d.worker(release, legacy="diagnose.py" not in m)
+        if not info.get("pending"):
+            return
+        time.sleep(0.2)
+    raise RuntimeError("worker still in probe mode")
+
+
+def after_commit(tx, release, m, booting=False):
+    verify_unit(tx)
+    require(
+        release == d.current() and (release / d.UNIT.name).read_bytes() == d.UNIT.read_bytes(),
+        "unexpected commit state",
+    )
+    set_previous(tx["before"] if tx["before"] != tx["after"] else tx["previous"])
+    set_boot(tx["boot"])
+    if not booting:
+        launch_monitor(release)
+    unlink(d.TXN)
+    wait_ready(release, m)
+
+
+def clean_releases():
+    """Garbage collection is outside the commit and never scans user data."""
+    keep = {d.current()}
+    previous = read_previous()
+    if previous:
+        keep.add(d.release_path(previous))
+    for path in d.BASE.glob("release-*"):
+        if path in keep:
+            continue
+        try:
+            d.manifest(path)
+            shutil.rmtree(path)
+        except (OSError, ValueError, RuntimeError):
+            continue
+
+
+def install(enable=None, source=None):
+    old, old_m, info = preflight()
+    source = source or SELF
+    staged = source.name.startswith("stage.")
+    m = d.manifest(source, staging=staged)
+    requested = d.boot_kind(d.HOOK.read_bytes()) != "off" if enable is None else enable
+    boot(d.HOOK.read_bytes(), requested)
+    if staged:
+        require(set(m) == set(FILES), "partial upgrade")
+        pending = publish(source, m)
+    else:
+        pending = source
+    mode = plan(old, old_m, pending, m, info)
+    if mode == "unchanged":
+        if "diagnose.py" in m:
+            prepare_helper(pending, m)
+            if ctl("is-active", panel.GUARD, check=False) != b"active":
+                launch_monitor(pending)
+        if d.boot_kind(d.HOOK.read_bytes()) != ("managed" if requested else "off"):
+            set_boot("managed" if requested else "off")
+        return {"result": "unchanged", "release": pending.name}
+    if "diagnose.py" in m:
+        prepare_helper(pending, m)
+    else:
+        d.helper()
+    require(not d.exists(d.TXN), "transaction pending")
+    gui.SELF = d.helper() / "session.py"
     if old:
-        verify(old)
-    if UNIT.exists():
-        require(old and UNIT.read_bytes()==(old/UNIT.name).read_bytes(),'foreign system unit')
-    require(not APP.exists() or old,'unexpected install path')
-    release=BASE/('release-'+digest(SELF/'manifest.json')[:16])
-    if not release.exists():
-        os.rename(SELF,release)
-    verify(release)
-    if SELF.parent==BASE and SELF.name.startswith('stage.') and SELF.exists():
-        for name in (*FILES,'manifest.json'):
-            (SELF/name).unlink()
-        SELF.rmdir()
-    prior=HOOK.read_bytes()
-    keep_manual=bool(old and (RUN/'network/manual').is_file())
-    stop(keep_manual)
-    try:
-        link(release)
-        atomic(UNIT,(release/UNIT.name).read_bytes(),0o644)
-        ctl('daemon-reload')
-        ctl('start',UNIT.name)
-        for _ in range(40):
-            if (RUN/'backup.sock').is_socket():
-                break
-            time.sleep(.25)
-        print('backend',status())
-        ctl('stop','ac204-nas-panel.timer',check=False)
-        panel()
-        set_boot(enable)
-        if old and old!=release:
-            atomic(BASE/'previous',old.name.encode())
-        print('active',release.name,'boot',enable)
-        # Limit on-device space use, retaining only verified managed releases.
-        for older in BASE.glob('release-*'):
-            if older in (old,release) or older.is_symlink():
-                continue
-            if (BASE/'previous').is_file() and older.name==(BASE/'previous').read_text():
-                continue
-            try:
-                verify(older)
-                if set(f.name for f in older.iterdir())==set(FILES)|{'manifest.json'}:
-                    shutil.rmtree(older)
-            except (OSError,ValueError,RuntimeError):
-                print('retained unrecognized release')
-    except Exception:
-        ctl('stop','ac204-nas-panel.timer',check=False)
-        stop_worker(keep_manual)
-        if active_gui():
-            gui('rollback')
-        if HOOK.read_bytes()!=prior and HOOK.read_bytes()==boot(prior,enable):
-            atomic(HOOK,prior,HOOK.stat().st_mode&0o777)
-        if old:
-            link(old)
-            atomic(UNIT,(old/UNIT.name).read_bytes(),0o644)
+        require(d.current() == old, "active release changed")
+    tx = new_tx(old, pending, requested, mode)
+    with panel.Lease(info) as lease:
+        if mode == "full":
+            gui.safe_window()
         else:
-            APP.unlink(missing_ok=True)
-            UNIT.unlink(missing_ok=True)
-        ctl('daemon-reload')
-        if old:
-            ctl('start',UNIT.name)
-        raise
+            gui.safety_sample()
+        lease.check()
+        journal(tx, "prepared")
+        try:
+            if requested or tx["old_boot"] != "off":
+                set_boot("managed")
+            stop_monitor()
+            stop_legacy_timer()
+            if mode == "full" and active_gui():
+                gui.stock()
+            lease.check()
+            quiesce_worker(tx)
+            journal(tx, "quiesced")
+            activate(tx, pending)
+            journal(tx, "switched")
+            journal(tx, "probing")
+            start_worker(pending, m)
+            stop_legacy_timer()
+            if mode == "full":
+
+                def gate():
+                    require(read_tx()["id"] == tx["id"], "transaction changed")
+                    d.worker(pending, legacy="diagnose.py" not in m)
+
+                panel.check_menu(pending, m, gate)
+            elif not panel.disabled(pending):
+                d.confirm_panel(m["menu.so"])
+            d.check_release(pending, m)
+            journal(tx, "committed")
+            after_commit(tx, pending, m)
+        except Exception:
+            recover()
+            raise
+    clean_releases()
+    return {"result": mode, "release": pending.name}
+
+
+def clear_legacy_override(tx):
+    drop = d.UPGRADE_DROP
+    if d.exists(drop):
+        require(
+            tx.get("keep_manual") and tx["boot_id"] == gui.BOOT_ID.read_text().strip(),
+            "unrecognized stop override",
+        )
+        d.regular(drop, 128)
+        require(drop.read_bytes() == STOP_RULE, "foreign stop override")
+        drop.unlink()
+    ctl("daemon-reload")
+
+
+def recover(booting=False):
+    """Run before normal services. A failed recovery retains the transaction."""
+    if not d.exists(d.TXN):
+        return {"result": "nothing-pending"}
+    tx = read_tx()
+    gui.SELF = d.helper() / "session.py"
+    if gui.attempt():
+        gui.restore_now(gui.attempt()["token"])
+    clear_legacy_override(tx)
+    d.conflicts()
+    verify_unit(tx)
+    if tx["action"] == "uninstall":
+        return finish_uninstall(tx)
+    committed = tx["phase"] == "committed"
+    name = tx["after"] if committed else tx["before"]
+    target = d.release_path(name) if name else None
+    # Never execute code out of the rejected release. Restoration of owned
+    # files is allowed even when the original firmware no longer matches.
+    m = d.manifest(target) if target else None
+    stop_monitor()
+    stop_legacy_timer()
+    current = d.current()
+    if d.exists(d.UNIT) and (current != target or not committed):
+        if active_gui() and (tx["mode"] == "full" or not target):
+            require(d.gui_identity()[2] == "menu", "unknown panel during recovery")
+            gui.stock()
+        quiesce_worker(tx)
+    activate(tx, target)
+    set_boot(tx["boot"] if committed else tx["old_boot"])
+    set_previous(tx["before"] if committed else tx["previous"])
+    if target:
+        d.firmware()
+        if not booting or d.boot_kind(d.HOOK.read_bytes()) != "off":
+            start_worker(target, m)
+            if "diagnose.py" in m:
+                launch_monitor(target, startup=booting)
+    unlink(d.TXN)
+    return {
+        "result": "completed" if committed else "restored",
+        "release": name,
+        "panel": d.gui_identity()[2],
+    }
+
+
+def start_at_boot():
+    if d.exists(d.TXN):
+        return recover(booting=True)
+    if d.boot_kind(d.HOOK.read_bytes()) != "managed":
+        return {"result": "disabled"}
+    d.firmware()
+    d.conflicts()
+    release = d.current()
+    require(release, "no installed release")
+    m = d.manifest(release)
+    require(d.UNIT.read_bytes() == (release / d.UNIT.name).read_bytes(), "service changed")
+    start_worker(release, m)
+    if "diagnose.py" in m:
+        launch_monitor(release, startup=True)
+    return {"result": "started", "release": release.name}
+
+
+def repair():
+    if d.exists(d.TXN):
+        return recover()
+    s = gui.attempt()
+    if s:
+        gui.restore_now(s["token"])
+        return {"result": "restored-stock"}
+    d.firmware()
+    d.conflicts()
+    release = d.current()
+    require(release, "no installed release")
+    m = d.manifest(release)
+    require(d.UNIT.read_bytes() == (release / d.UNIT.name).read_bytes(), "service changed")
+    if ctl("is-active", d.UNIT.name, check=False) != b"active":
+        start_worker(release, m)
+    stop_legacy_timer()
+    info = d.check_release(release, m)
+    require(not info.get("fault"), "backend requires recovery")
+    with panel.Lease(info) as lease:
+        if panel.disabled(release):
+            if d.gui_identity()[2] == "menu":
+                gui.stock()
+            return {"result": "disabled"}
+        result = panel.check_menu(release, m, lease.check)
+        panel.TRIAL_STOP.unlink(missing_ok=True)
+    if "diagnose.py" in m:
+        launch_monitor(release)
+    return {"result": result, "release": release.name}
+
+
+def owned_files():
+    # Record before removal. If a wipe is interrupted, verify every remaining
+    # file against this exact list before continuing; never delete extras.
+    inventory = {}
+    for folder in d.BASE.iterdir():
+        if d.RELEASE.fullmatch(folder.name):
+            m = d.manifest(folder)
+            inventory[folder.name] = {**m, "manifest.json": d.digest(folder / "manifest.json")}
+    return inventory
+
+
+def purge(inventory):
+    for name, m in inventory.items():
+        folder = d.release_path(name)
+        if not d.exists(folder):
+            continue
+        d.private_dir(folder)
+        require(
+            set(m) in (set(d.FILES) | {"manifest.json"}, set(d.LEGACY) | {"manifest.json"}),
+            "invalid removal inventory",
+        )
+        files = list(folder.iterdir())
+        for item in files:
+            d.regular(item)
+            require(item.name in m and d.digest(item) == m[item.name], "unowned release file")
+        for item in files:
+            item.unlink()
+        folder.rmdir()
+        sync_dir(d.BASE)
+
+
+def finish_uninstall(tx):
+    verify_unit(tx)
+    stop_monitor()
+    stop_legacy_timer()
+    if d.gui_identity()[2] == "menu":
+        gui.stock()
+    gui.verify_stock()
+    ssh = "ac204-support-ssh.service"
+    if ctl("is-active", ssh, check=False) in (b"active", b"activating"):
+        props = d.props(ssh, "ExecStart", "MainPID")
+        pid = int(props.get("MainPID") or 0)
+        require(
+            pid > 1
+            and os.readlink("/proc/%d/exe" % pid)
+            in (str(d.BASE / "ssh/dropbear"), str(d.BASE / "ssh/pin/dropbear"))
+            and str(d.BASE / "ssh/") in props.get("ExecStart", ""),
+            "unrecognized SSH service",
+        )
+        ctl("stop", ssh)
+    quiesce_worker(tx)
+    require(not d.exists(d.RUN / "network"), "network recovery pending")
+    activate(tx, None)
+    set_previous(None)
+    purge(tx["inventory"])
+    for name in (
+        *d.RUNTIME,
+        "plugins.json",
+        "status.json",
+        "pair",
+        "guard.json",
+        "panel-budget.json",
+        "trial-stopped",
+        "status.tmp",
+        "network.lock",
+        "daemon.lock",
+    ):
+        (d.RUN / name).unlink(missing_ok=True)
+    set_boot("off")
+    unlink(d.TXN)
+    # The independent helper is deliberately last. Keep settings, key files,
+    # history, backup receipts and unknown directories.
+    if d.exists(d.MANAGER):
+        d.helper()
+        unlink(d.MANAGER)
+    for folder in d.BASE.glob("helper-*"):
+        try:
+            d.helper_manifest(folder)
+            shutil.rmtree(folder)
+        except (OSError, RuntimeError):
+            continue
+    return {"result": "uninstalled"}
 
 
 def uninstall():
-    idle()
-    verify(APP.resolve())
-    require(UNIT.read_bytes()==(APP/UNIT.name).read_bytes(),'modified unit')
-    set_boot(False)
-    stop()
-    UNIT.unlink()
-    ctl('daemon-reload')
-    APP.unlink()
-    for old in BASE.glob('release-*'):
-        if old.is_dir() and not old.is_symlink():
-            verify(old)
-            for name in (*FILES,'manifest.json'):
-                (old/name).unlink()
-            old.rmdir()
-    (BASE/'previous').unlink(missing_ok=True)
-    for name in (*RUNTIME,'status.json','plugins.json','network.lock','pair','camerad'):
-        (RUN/name).unlink(missing_ok=True)
-    print('Uninstalled. NAS profile and task state retained.')
+    old, _, info = preflight()
+    require(old, "no installed release")
+    with panel.Lease(info) as lease:
+        gui.safe_window()
+        tx = new_tx(old, None, False, "full")
+        tx["inventory"] = owned_files()
+        lease.check()
+        journal(tx, "uninstall")
+        return finish_uninstall(tx)
 
 
-if __name__=='__main__':
+def dispatch(op, policy):
+    if op == "boot":
+        return start_at_boot()
+    if op == "recover":
+        return recover()
+    if op == "repair":
+        return repair()
+    require(not d.exists(d.TXN), "unfinished transaction; run recovery first")
+    if op == "rollback":
+        name = read_previous()
+        require(name, "no previous release")
+        return install(None, d.release_path(name))
+    if op == "uninstall":
+        return uninstall()
+    require(op == "install" and policy in ("on", "off", "keep"), "invalid operation")
+    return install({"on": True, "off": False, "keep": None}[policy])
+
+
+def execute(op, policy):
+    with gui.lock(d.BASE / "deploy.lock"):
+        return dispatch(op, policy)
+
+
+def main(args):
     os.umask(0o077)
-    require(os.geteuid()==0 and 'ro.product.name=qcs8550_ac204' in Path('/build.prop').read_text().splitlines(),'unsupported device')
-    baseline(BASE)
-    operation=sys.argv[1]
-    if operation=='stage':
+    d.model()
+    d.private_dir(d.BASE)
+    ensure_runtime()
+    op = args[0]
+    if op == "stage":
         stage()
-    elif operation=='panel':
-        panel()
-    elif operation in ('install','enable'):
-        install(operation=='enable')
-    elif operation=='rollback':
-        prev=(BASE/'previous').read_text()
-        require(prev.startswith('release-') and Path(prev).name==prev,'invalid release')
-        SELF=BASE/prev
-        install(BLOCK in HOOK.read_bytes())
-    elif operation=='uninstall':
-        uninstall()
-    else:
-        sys.exit('unknown operation')
+        return
+    if op == "guard":
+        require(args[1] in ("startup", "observe") and SELF == d.helper(), "unexpected guard")
+        panel.monitor(d.release_path(args[2]), args[1] == "startup")
+        return
+    if op == "job":
+        _, job, action, policy = args
+        require(re.fullmatch("[0-9a-f]{16}", job), "bad job id")
+        output = d.RUN / ("deploy-" + job + ".json")
+        try:
+            result = execute(action, policy)
+        except Exception as exc:
+            # Do not log network credentials, package data or command replies.
+            error = str(exc) if isinstance(exc, RuntimeError) else type(exc).__name__
+            atomic(output, json.dumps({"error": error, "pending": d.exists(d.TXN)}).encode())
+            raise
+        atomic(output, json.dumps(result).encode())
+        return
+    if op == "panel":
+        op = "repair"
+    if op == "enable":
+        op = "install"
+        args = [op, "on"]
+    print(json.dumps(execute(op, args[1] if len(args) > 1 else "keep")))
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

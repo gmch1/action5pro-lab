@@ -545,6 +545,9 @@ void ac_ui_tick(void *context,int32_t *changed) {
             if(active&&!has_shutdown)ac_status.shutdown=1;
             has_shutdown=active;
         }
+        ac_status.shutting_down=has_shutdown;
+        ac_status.preview_idle=liveview&&!control&&!page&&!playback_page&&!panel&&!has_shutdown;
+        ac_status.scan_ticks++;
         unsigned phase=ac_status.job&255;
         if(auto_panel && !running(phase) && phase!=PAIRING && !close_at)close_at=now;
         if(running(phase))close_at=0;

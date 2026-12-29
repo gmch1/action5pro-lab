@@ -12,8 +12,7 @@ WorkingDirectory=/data/ac204-nas/current
 Environment=PATH=/usr/bin:/usr/sbin:/bin:/sbin
 ExecStartPre=/usr/bin/python3 -I -B /data/ac204-nas/current/manage.py stage
 ExecStart=/data/ac204-nas/current/camerad --service
-ExecStartPost=-/usr/bin/systemd-run --collect --unit=ac204-nas-panel --on-active=9s --timer-property=AccuracySec=500ms /usr/bin/python3 -I -B /data/ac204-nas/current/manage.py panel
-ExecStopPost=/usr/bin/python3 -I -B /run/ac204-nas-ui/network.py recover
+ExecStopPost=/usr/bin/python3 -I -B /run/ac204-nas-ui/network.py stop
 Restart=on-failure
 RestartSec=8
 TimeoutStopSec=90
