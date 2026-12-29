@@ -37,6 +37,33 @@ class Diagnostics(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             d.current()
 
+    def test_malformed_or_newer_heartbeat_never_falls_back_to_legacy(self):
+        path = self.root / "status.json"
+        legacy = dict(pid=7, attached=1, root_ready=1, error=0, callback_ticks=81)
+        current = dict(legacy, ui_protocol=1, monotonic_ms=11900, completed_ticks=80, scan_ticks=39)
+        with (
+            patch.multiple(d, RUN=self.root, ROOT_UID=os.geteuid()),
+            patch.object(d.time, "monotonic", return_value=12),
+        ):
+            for sample, ticks in ((legacy, 81), (current, 39)):
+                path.write_text(json.dumps(sample))
+                self.assertEqual(d.frame(7), ticks)
+            for patch_data in (
+                {"ui_protocol": 2},
+                {"ui_protocol": None},
+                {"scan_ticks": None},
+                {"completed_ticks": "80"},
+                {"monotonic_ms": 12001},
+                {"monotonic_ms": None},
+            ):
+                path.write_text(json.dumps({**current, **patch_data}))
+                with self.subTest(patch_data=patch_data), self.assertRaises(RuntimeError):
+                    d.frame(7)
+            del current["ui_protocol"]
+            path.write_text(json.dumps(current))
+            with self.assertRaises(RuntimeError):
+                d.frame(7)
+
     def test_exact_live_identity(self):
         image = self.root / "menu.so"
         image.write_bytes(b"old")

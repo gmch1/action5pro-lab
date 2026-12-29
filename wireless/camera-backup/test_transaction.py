@@ -239,7 +239,7 @@ class Lifecycle(unittest.TestCase):
                 target = d.release_path(d.release_id((source / "manifest.json").read_bytes()))
                 write = m.journal
 
-                def crash(tx, at):
+                def crash(tx, at, write=write, phase=phase):
                     write(tx, at)
                     if phase == at:
                         raise PowerLoss
@@ -253,6 +253,7 @@ class Lifecycle(unittest.TestCase):
                 m.start_at_boot()
                 self.assertEqual(d.current(), expected)
                 self.assertEqual(c.service, expected)
+                self.assertEqual(d.helper().name, d.helper_id(d.manifest(expected)))
                 self.assertEqual(c.unit.read_bytes(), (expected / c.unit.name).read_bytes())
                 self.assertEqual(m.recover()["result"], "nothing-pending")
                 self.assertFalse(d.TXN.exists())
@@ -390,3 +391,66 @@ class Lifecycle(unittest.TestCase):
                 m.start_at_boot()
             self.assertEqual(c.unit.read_text(), "external edit")
             self.assertIsNone(c.service)
+
+    def test_rejection_does_not_promote_candidate_recovery_code(self):
+        for fault in ("safety_sample", "journal", "stop_legacy_timer"):
+            with self.subTest(fault=fault), FakeCamera() as c:
+                m.install(True, c.staging("A"))
+                original = d.helper()
+                before = d.current()
+                error = RuntimeError("rejected")
+                target = m.gui if fault == "safety_sample" else m
+                with (
+                    patch.object(target, fault, side_effect=[error, None]),
+                    self.assertRaisesRegex(RuntimeError, "rejected"),
+                ):
+                    m.install(True, c.staging("B"))
+                self.assertEqual(original, d.helper())
+                self.assertEqual(before, d.current())
+                self.assertEqual(c.service, before)
+                self.assertFalse(d.TXN.exists() or c.timers)
+
+    def test_first_journal_error_leaves_no_installer(self):
+        with FakeCamera() as c:
+            with patch.object(m, "journal", side_effect=OSError(28, "full")), self.assertRaises(OSError):
+                m.install(True, c.staging("A"))
+            self.assertFalse(d.exists(d.MANAGER) or d.TXN.exists() or c.timers)
+            self.assertIsNone(d.current())
+
+    def test_repair_realigns_valid_but_stale_helper(self):
+        for disabled in (False, True):
+            with self.subTest(disabled=disabled), FakeCamera() as c, patch.object(d, "model"):
+                m.install(True, c.staging("A"))
+                good = d.helper()
+                if disabled:
+                    guard.DISABLED.touch()
+                    c.gui = "stock"
+                other = c.staging("B")
+                stale = m.prepare_helper(other, d.manifest(other, staging=True))
+                self.assertNotEqual(stale, good)
+                self.assertIn("recovery helper version mismatch", d.inspect(heartbeat=False)["issues"])
+                self.assertEqual(m.repair()["result"], "disabled" if disabled else "unchanged")
+                self.assertEqual(d.helper(), good)
+                self.assertEqual(c.gui, "stock" if disabled else "menu")
+                self.assertEqual((c.starts, c.restarts), (1, 1))
+                self.assertNotIn(
+                    "recovery helper version mismatch", d.inspect(heartbeat=False)["issues"]
+                )
+
+    def test_journal_rename_before_sync_failure_preserves_rescue(self):
+        with FakeCamera() as c:
+            m.install(True, c.staging("A"))
+            original = d.helper()
+            write = m.journal
+
+            def fail_after_rename(tx, phase):
+                write(tx, phase)
+                raise OSError(5, "directory sync failed")
+
+            with patch.object(m, "journal", fail_after_rename), self.assertRaises(OSError):
+                m.install(True, c.staging("B"))
+            self.assertTrue(d.TXN.exists() and c.timers)
+            self.assertEqual(d.helper(), original)
+            m.reconcile(m.read_tx()["id"])
+            self.assertEqual(d.helper(), original)
+            self.assertFalse(d.TXN.exists() or c.timers)

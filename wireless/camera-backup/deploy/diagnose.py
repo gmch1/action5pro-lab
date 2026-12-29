@@ -310,11 +310,27 @@ def frame(pid):
         and data.get("error") == 0,
         "invalid GUI status",
     )
-    if data.get("ui_protocol") == 1:
-        age = time.monotonic() - int(data["monotonic_ms"]) / 1000
-        require(0 <= age < 15 and int(data["completed_ticks"]) > 0, "stale panel heartbeat")
-        return int(data["scan_ticks"])
-    return int(data["callback_ticks"])
+    if "ui_protocol" not in data:
+        require(
+            "monotonic_ms" not in data
+            and "preview_idle" not in data
+            and type(data.get("callback_ticks")) is int
+            and data["callback_ticks"] > 0,
+            "invalid legacy heartbeat",
+        )
+        return data["callback_ticks"]
+    require(
+        type(data["ui_protocol"]) is int and data["ui_protocol"] == 1,
+        "unsupported GUI protocol",
+    )
+    require(
+        all(type(data.get(k)) is int for k in ("monotonic_ms", "completed_ticks", "scan_ticks"))
+        and 0 <= int(time.monotonic() * 1000) - data["monotonic_ms"] < 15000
+        and data["completed_ticks"] > 0
+        and data["scan_ticks"] >= 0,
+        "stale or invalid panel heartbeat",
+    )
+    return data["scan_ticks"]
 
 
 def confirm_panel(expected, timeout=8):
@@ -454,6 +470,8 @@ def inspect(expected="", want_boot="any", expected_plugin="", heartbeat=True):
         return out
     if "diagnose.py" in m:
         probe("helper", lambda: helper().name)
+        if out["helper"] not in ("unknown", helper_id(m)) and not exists(TXN):
+            out["issues"].append("recovery helper version mismatch")
         if exists(BASE / "panel-isolation.json"):
 
             def breaker():

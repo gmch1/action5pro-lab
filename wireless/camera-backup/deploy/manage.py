@@ -161,7 +161,7 @@ def publish(source, m):
     return target
 
 
-def prepare_helper(release, m):
+def prepare_helper(release, m, *, activate=True):
     """Keep recovery independent of the candidate, even on first migration."""
     target = d.BASE / d.helper_id(m)
     if not d.exists(target):
@@ -176,10 +176,8 @@ def prepare_helper(release, m):
             if tmp.exists():
                 shutil.rmtree(tmp)
     d.helper_manifest(target)
-    if d.exists(d.MANAGER):
-        if d.helper() == target:
-            return target
-    link(target, d.MANAGER)
+    if activate and (not d.exists(d.MANAGER) or d.helper() != target):
+        link(target, d.MANAGER)
     return target
 
 
@@ -389,7 +387,7 @@ def set_previous(name):
         unlink(d.BASE / "previous")
 
 
-def arm_recovery(tx):
+def arm_recovery(tx, helper):
     # Fired by PID 1 even if the SSH client and the deployment job both die.
     # The helper is already published independently of current.
     name = "ac204-reconcile-" + tx["id"]
@@ -404,11 +402,35 @@ def arm_recovery(tx):
         PY,
         "-I",
         "-B",
-        str(d.helper() / "manage.py"),
+        str(helper / "manage.py"),
         "reconcile",
         tx["id"],
     )
     require(ctl("is-active", name + ".timer") == b"active", "transaction rescue unavailable")
+
+
+def begin_transaction(tx, phase, helper=None):
+    """Reserve rescue before stopping anything. Don't publish an untested
+    helper over an existing one just because the transfer completed."""
+    helper = helper or d.helper()
+    d.helper_manifest(helper)
+    first = not d.exists(d.MANAGER)
+    if not first:
+        d.helper()
+    try:
+        arm_recovery(tx, helper)
+        # First-time installations need an independent way to read the journal.
+        if first:
+            link(helper, d.MANAGER)
+        journal(tx, phase)
+    except Exception:
+        # The rename may have succeeded before a failed directory fsync.
+        # If so, leave the timer and entry point for recovery.
+        if not d.exists(d.TXN):
+            ctl("stop", "ac204-reconcile-" + tx["id"] + ".timer", check=False)
+            if first and d.MANAGER.is_symlink() and os.readlink(d.MANAGER) == str(helper):
+                unlink(d.MANAGER)
+        raise
 
 
 def clear_transaction(tx):
@@ -565,8 +587,7 @@ def fallback(booting=False):
         if info:
             gui.safe_window()
         lease.check()
-        arm_recovery(tx)
-        journal(tx, "fallback")
+        begin_transaction(tx, "fallback")
         return recover(booting)
 
 
@@ -579,6 +600,8 @@ def after_commit(tx, release, m):
     set_previous(tx["before"] if tx["before"] != tx["after"] else tx["previous"])
     set_boot(tx["boot"])
     record_confirmed(release, m)
+    if "diagnose.py" in m:
+        prepare_helper(release, m)
     launch_monitor(release)
     clear_transaction(tx)
     wait_ready(release, m)
@@ -632,12 +655,8 @@ def install(enable=None, source=None):
         if d.boot_kind(d.HOOK.read_bytes()) != ("managed" if requested else "off"):
             set_boot("managed" if requested else "off")
         return {"result": "unchanged", "release": pending.name}
-    if "diagnose.py" in m:
-        prepare_helper(pending, m)
-    else:
-        d.helper()
     require(not d.exists(d.TXN), "transaction pending")
-    gui.SELF = d.helper() / "session.py"
+    gui.SELF = pending / "session.py" if "diagnose.py" in m else d.helper() / "session.py"
     if old:
         require(d.current() == old, "active release changed")
     tx = new_tx(old, pending, requested, mode)
@@ -647,8 +666,10 @@ def install(enable=None, source=None):
         else:
             gui.safety_sample()
         lease.check()
-        arm_recovery(tx)
-        journal(tx, "prepared")
+        helper = prepare_helper(pending, m, activate=False) if "diagnose.py" in m else d.helper()
+        gui.SELF = helper / "session.py"
+        lease.check()
+        begin_transaction(tx, "prepared", helper)
         try:
             if requested or tx["old_boot"] != "off":
                 set_boot("managed")
@@ -738,6 +759,8 @@ def recover(booting=False):
     set_previous(tx["before"] if committed and tx["before"] != name else tx["previous"])
     if target:
         d.firmware()
+        if "diagnose.py" in m:
+            prepare_helper(target, m)
         if not booting or d.boot_kind(d.HOOK.read_bytes()) != "off":
             start_worker(target, m)
             if "diagnose.py" in m:
@@ -793,10 +816,12 @@ def repair():
         if panel.disabled(release):
             if d.gui_identity()[2] == "menu":
                 gui.stock()
-            return {"result": "disabled"}
-        result = panel.check_menu(release, m, lease.check)
-        panel.TRIAL_STOP.unlink(missing_ok=True)
+            result = "disabled"
+        else:
+            result = panel.check_menu(release, m, lease.check)
+            panel.TRIAL_STOP.unlink(missing_ok=True)
     if "diagnose.py" in m:
+        prepare_helper(release, m)
         launch_monitor(release)
     return {"result": result, "release": release.name}
 
@@ -895,8 +920,7 @@ def uninstall():
         tx = new_tx(old, None, False, "full")
         tx["inventory"] = owned_files()
         lease.check()
-        arm_recovery(tx)
-        journal(tx, "uninstall")
+        begin_transaction(tx, "uninstall")
         return finish_uninstall(tx)
 
 

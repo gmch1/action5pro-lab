@@ -161,3 +161,18 @@ class TransportTests(unittest.TestCase):
                 result = push.main(["--camera", "camera"])
                 self.assertEqual(result["plan"], "blocked")
             op.assert_not_called()
+
+    def test_only_version_change_can_replace_a_valid_stale_helper(self):
+        report = {
+            "issues": ["recovery helper version mismatch"],
+            "installed": "old",
+            "disk": "match",
+            "panel": "menu",
+            "compatible_menu": True,
+            "worker": {"protocol": 1},
+        }
+        self.assertEqual(push.forecast(report, "old")[0], "blocked")
+        self.assertIn("--repair", push.describe(report))
+        self.assertEqual(push.forecast(report, "new"), ("backend", []))
+        report["issues"] = ["helper: recovery helper mismatch"]
+        self.assertEqual(push.forecast(report, "new")[0], "blocked")

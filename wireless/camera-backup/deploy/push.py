@@ -327,6 +327,11 @@ def forecast(report, expected):
         diff.add("unexpected panel state")
     if report.get("quarantined") is True and report.get("installed") != expected:
         diff.add("menu quarantined")
+    # Older installers could leave an intact helper for a different release
+    # after a rejected update. A new version replaces it at commit. Missing
+    # or modified helpers have their own fatal diagnosis and stay blocked.
+    if report.get("installed") and report["installed"] != expected and report.get("disk") == "match":
+        diff.add("recovery helper version mismatch")
     problems = [i for i in report["issues"] if i not in diff]
     if problems:
         return "blocked", problems
@@ -454,7 +459,11 @@ def describe(report):
         )
     if report.get("transaction"):
         lines.append("恢复进度  " + report["transaction"] + "。若安装任务已退出，请运行 --recover")
+    if "recovery helper version mismatch" in report.get("differences", []):
+        lines.append("恢复脚本  与当前版本不同，更新成功后将一起切换")
     for issue in report.get("issues", []):
+        if issue == "recovery helper version mismatch":
+            issue = "恢复脚本与当前版本不同。空闲时执行 --repair 并重新检查"
         lines.append("需要检查  " + issue)
     return "\n".join(lines)
 

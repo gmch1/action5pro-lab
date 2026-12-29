@@ -193,21 +193,35 @@ def usb_idle():
 def panel_idle():
     if not loaded():
         return True
-    # A broken candidate may not have written a snapshot. Its rollback must
-    # rely on the independent camera and media checks in that case.
+    # When a plugin is mapped, missing status cannot rule out playback or
+    # an open menu. A dead GUI is handled separately in restore().
     try:
         state = json.loads((ROOT / "status.json").read_text())
     except (ValueError, OSError):
         return False
-    if state.get("pid") != pid() or any(
-        state.get(k)
-        for k in ("playback", "shutting_down", "panel_visible", "control_found", "menu_attached")
-    ):
+    if not isinstance(state, dict) or state.get("pid") != pid():
         return False
-    if state.get("ui_protocol") == 1:
-        age = time.monotonic() - state.get("monotonic_ms", 0) / 1000
-        return 0 <= age <= 15 and state.get("preview_idle") == 1
-    return True
+    if any(state.get(k) != 0 for k in ("error", "panel_visible", "control_found", "menu_attached")):
+        return False
+    if state.get("attached") != 1 or state.get("root_ready") != 1:
+        return False
+    if "ui_protocol" not in state:
+        # Only the pre-protocol plugin lacks preview and timestamp fields.
+        return (
+            not any(k in state for k in ("preview_idle", "monotonic_ms", "playback", "shutting_down"))
+            and type(state.get("callback_ticks")) is int
+            and state["callback_ticks"] > 0
+        )
+    stamp = state.get("monotonic_ms")
+    return (
+        type(state["ui_protocol"]) is int
+        and state["ui_protocol"] == 1
+        and type(stamp) is int
+        and 0 <= int(time.monotonic() * 1000) - stamp < 15000
+        and state.get("preview_idle") == 1
+        and state.get("playback") == 0
+        and state.get("shutting_down") == 0
+    )
 
 
 def safety_sample():

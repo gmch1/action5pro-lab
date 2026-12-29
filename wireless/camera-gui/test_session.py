@@ -117,9 +117,39 @@ class GuardSafetyTests(unittest.TestCase):
                 patch.object(session, "pid", return_value=51),
                 patch.object(session.time, "monotonic", return_value=22),
             ):
-                sample = {"pid": 51, "ui_protocol": 1, "monotonic_ms": 21000, "preview_idle": 1}
+                base = dict(
+                    pid=51,
+                    attached=1,
+                    root_ready=1,
+                    error=0,
+                    panel_visible=0,
+                    control_found=0,
+                    menu_attached=0,
+                    callback_ticks=20,
+                )
+                sample = dict(
+                    base, ui_protocol=1, monotonic_ms=21000, preview_idle=1, playback=0, shutting_down=0
+                )
+                self.assertFalse(session.panel_idle())
+                for invalid in (
+                    None,
+                    [],
+                    {},
+                    {"pid": 51},
+                    {**base, "preview_idle": 1},
+                    {**base, "playback": 1},
+                ):
+                    (root / "status.json").write_text(json.dumps(invalid))
+                    self.assertFalse(session.panel_idle())
+                (root / "status.json").write_text(json.dumps(base))
+                self.assertTrue(session.panel_idle())
                 for changes in (
                     {"pid": 52},
+                    {"error": 1},
+                    {"root_ready": 0},
+                    {"monotonic_ms": None},
+                    {"monotonic_ms": 23000},
+                    {"ui_protocol": 2},
                     {"monotonic_ms": 1000},
                     {"playback": 1},
                     {"control_found": 1},
